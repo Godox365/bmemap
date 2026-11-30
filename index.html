@@ -413,9 +413,91 @@
         
         <div id="search-results"></div>
     </div>
+
+    <section id="nav-card" class="nav-card" role="search" aria-labelledby="nav-card-title" hidden>
+        <h2 id="nav-card-title" class="visually-hidden" data-i18n="nav_panel.title">Útvonaltervezés</h2>
+
+        <!-- KINYITOTT NÉZET -->
+        <div class="nav-card-expanded">
+            <button class="nav-card-back btn-icon" type="button" onclick="NavPanel.handleBackButtonClick()" data-i18n-aria="nav_panel.exit" aria-label="Kilépés a navigációból">
+                <span class="material-symbols-outlined">arrow_back</span>
+            </button>
+
+            <div class="nav-card-rail" aria-hidden="true">
+                <span class="rail-dot rail-origin"></span>
+                <span class="rail-line"></span>
+                <span class="material-symbols-outlined rail-pin">location_on</span>
+            </div>
+
+            <div class="nav-card-fields">
+                <div class="nav-field" data-field="source">
+                    <span class="material-symbols-outlined nav-field-icon">door_front</span>
+                    <input id="nav-input-source" class="nav-field-input" type="text" autocomplete="off"
+                           data-i18n-placeholder="nav_panel.source_placeholder" placeholder="Honnan?"
+                           data-i18n-aria="nav_panel.source_aria" aria-label="Kiindulási pont"
+                           role="combobox" aria-controls="nav-results" aria-expanded="false">
+                    <button class="nav-field-clear" type="button" data-i18n-aria="nav_panel.clear" aria-label="Mező törlése" hidden>
+                        <span class="material-symbols-outlined">close</span>
+                    </button>
+                </div>
+                <div class="nav-field" data-field="target">
+                    <span class="material-symbols-outlined nav-field-icon">location_on</span>
+                    <input id="nav-input-target" class="nav-field-input" type="text" autocomplete="off"
+                           data-i18n-placeholder="nav_panel.target_placeholder" placeholder="Hova?"
+                           data-i18n-aria="nav_panel.target_aria" aria-label="Úti cél"
+                           role="combobox" aria-controls="nav-results" aria-expanded="false">
+                    <button class="nav-field-clear" type="button" data-i18n-aria="nav_panel.clear" aria-label="Mező törlése" hidden>
+                        <span class="material-symbols-outlined">close</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="nav-card-side">
+                <button id="nav-options-btn" class="btn-icon nav-options-btn" type="button" onclick="NavPanel.toggleOptions()"
+                        data-i18n-aria="nav_panel.options" aria-label="Útvonal-opciók" aria-haspopup="menu" aria-expanded="false">
+                    <span class="material-symbols-outlined">tune</span>
+                </button>
+                <button class="btn-icon nav-swap-btn" type="button" onclick="NavPanel.swap()" data-i18n-aria="nav_panel.swap" aria-label="Honnan és Hova felcserélése">
+                    <span class="material-symbols-outlined">swap_vert</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- ÖSSZECSUKOTT PÍLLUS (mobil, routed) -->
+        <div class="nav-card-pill" hidden>
+            <button class="nav-card-back btn-icon" type="button" onclick="NavPanel.handleBackButtonClick()" data-i18n-aria="nav_panel.exit" aria-label="Kilépés a navigációból">
+                <span class="material-symbols-outlined">arrow_back</span>
+            </button>
+            <button class="nav-pill-summary" type="button" onclick="NavPanel.expand()" data-i18n-aria="nav_panel.edit_route" aria-label="Útvonal szerkesztése">
+                <span class="material-symbols-outlined pill-src-icon">door_front</span>
+                <span class="pill-src-text">Főbejárat</span>
+                <span class="material-symbols-outlined pill-arrow">arrow_forward</span>
+                <span class="material-symbols-outlined pill-dst-icon">location_on</span>
+                <span class="pill-dst-text"></span>
+            </button>
+            <button class="btn-icon nav-options-btn" type="button" onclick="NavPanel.toggleOptions()" data-i18n-aria="nav_panel.options" aria-label="Útvonal-opciók">
+                <span class="material-symbols-outlined">tune</span>
+            </button>
+        </div>
+
+        <!-- Térképre bökés hint -->
+        <div id="nav-pick-hint" class="nav-pick-hint" hidden>
+            <span class="material-symbols-outlined">touch_app</span>
+            <span class="nav-pick-hint-text"></span>
+        </div>
+
+        <div id="nav-results" class="nav-results" role="listbox" hidden></div>
+        <div id="nav-options-menu" class="nav-options-menu" role="menu" hidden></div>
+    </section>
 </header>
 
 <div id="bottom-sheet">
+    <button id="nav-peek-bar" class="nav-peek-bar" type="button" onclick="NavPanel.exitPeek()" hidden>
+        <span class="material-symbols-outlined">arrow_back</span>
+        <span class="nav-peek-bar-text"></span>
+        <span class="nav-peek-bar-meta"></span>
+    </button>
+
     <div class="drag-handle-area" id="sheet-handle">
         <div class="drag-handle"></div>
     </div>
@@ -427,12 +509,6 @@
         </div>
         
         <div class="header-actions">
-            <button id="btn-favorite" class="btn-star" onclick="toggleFavoriteCurrent()" data-i18n-title="sheet.favorite_title" data-i18n-aria="sheet.favorite_aria" title="Mentés kedvencként" aria-label="Hozzáadás a kedvencekhez">
-                <span class="material-symbols-outlined">star</span>
-            </button>
-            <button class="btn-icon" onclick="shareCurrentState()" data-i18n-title="sheet.share_title" data-i18n-aria="sheet.share_aria" title="Megosztás" aria-label="Hely megosztása">
-                <span class="material-symbols-outlined">share</span>
-            </button>
             <button class="btn-close" onclick="clearRouteAndClose()" data-i18n-aria="common.close" aria-label="Bezárás">
                 <span class="material-symbols-outlined">close</span>
             </button>
@@ -478,19 +554,28 @@
                 <div id="gallery-dots" class="gallery-dots" style="display:none;"></div>
             </div>
         </div>
-        <div style="height: 10px;"></div> 
+        <div class="sheet-bottom-spacer" style="height: 10px;"></div> 
     </div>
 
     <div class="sheet-footer">
-        <div class="action-buttons">
+        <div class="action-buttons action-buttons-scroll">
             <button class="btn-action btn-nav-to" onclick="startNavigationToHere()">
-                <span class="material-symbols-outlined">directions</span> <span data-i18n="sheet.nav_to">Ide</span>
+                <span class="material-symbols-outlined">directions</span> <span data-i18n="sheet.nav_route">Útvonal</span>
             </button>
-            <button class="btn-action btn-nav-from" onclick="startNavigationFromHere()">
-                <span class="material-symbols-outlined">trip_origin</span> <span data-i18n="sheet.nav_from">Innen</span>
+            <button id="btn-share-action" class="btn-action btn-secondary" onclick="shareCurrentState()" data-i18n-title="sheet.share_title" data-i18n-aria="sheet.share_aria" title="Megosztás" aria-label="Hely megosztása">
+                <span class="material-symbols-outlined">share</span> <span data-i18n="sheet.share_short">Megosztás</span>
             </button>
-            <button class="btn-action btn-nearby" onclick="toggleNearbyMenu()" data-i18n-title="sheet.nearby" title="Keresés a közelben">
-                 <span class="material-symbols-outlined">saved_search</span>
+            <button id="btn-favorite" class="btn-action btn-secondary btn-star" onclick="toggleFavoriteCurrent()" data-i18n-title="sheet.favorite_title" data-i18n-aria="sheet.favorite_aria" title="Mentés kedvencként" aria-label="Hozzáadás a kedvencekhez">
+                <span class="material-symbols-outlined">star</span> <span class="btn-fav-label" data-i18n="sheet.save_short">Mentés</span>
+            </button>
+            <button class="btn-action btn-secondary btn-nearby" onclick="toggleNearbyMenu()" data-i18n-title="sheet.nearby" title="Keresés a közelben">
+                <span class="material-symbols-outlined">saved_search</span> <span data-i18n="sheet.nearby_short">Közelben</span>
+            </button>
+            <button class="btn-action btn-set-target" onclick="NavPanel.setEndpoint('target', NavPanel.peekFeature)">
+                <span class="material-symbols-outlined">location_on</span> <span data-i18n="nav_panel.set_target">Legyen a cél</span>
+            </button>
+            <button class="btn-action btn-set-source" onclick="NavPanel.setEndpoint('source', NavPanel.peekFeature)">
+                <span class="material-symbols-outlined">trip_origin</span> <span data-i18n="nav_panel.set_source">Legyen a kiindulás</span>
             </button>
         </div>
     </div>
