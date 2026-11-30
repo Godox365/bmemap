@@ -2045,16 +2045,19 @@ function getPoiName(key) {
 function updateFavoriteUI() {
     const btn = document.getElementById('btn-favorite');
     if (!btn || !selectedFeature) return;
-    const span = btn.querySelector('span');
+    const span = btn.querySelector('.material-symbols-outlined') || btn.querySelector('span');
+    const label = btn.querySelector('.btn-fav-label');
     
     if (isFavorite(selectedFeature)) {
         // Aktív állapot beállítása: a gomb megkapja a kiemelést.
         btn.classList.add('active');
         if (span) span.innerText = 'star';
+        if (label) label.textContent = typeof t === 'function' ? t('sheet.saved_short') : 'Mentve';
     } else {
         // Inaktív állapot beállítása: a kiemelés eltávolítása.
         btn.classList.remove('active');
         if (span) span.innerText = 'star';
+        if (label) label.textContent = typeof t === 'function' ? t('sheet.save_short') : 'Mentés';
     }
 }
 
@@ -2356,7 +2359,6 @@ let currentBuildingKey = "K";
 let currentBuilding = BUILDINGS[currentBuildingKey];
 
 /** Ideiglenesen tárolt indulási pont, amikor a felhasználó a "Hova mész innen?" funkciót használja. */
-let pendingNavSource = null;
 /** Automatikus keresési kifejezés, amelyet épületváltás után azonnal végre kell hajtani. */
 let pendingSearchTerm = null;
 /** Automatikus célelem azonosító (feature ID), amelyet épületváltás után közvetlenül meg kell nyitni. */
@@ -3896,7 +3898,11 @@ function _initMapEventListeners() {
                 }
             }
 
-            if (!activeRouteData) {
+            if (typeof NavPanel !== 'undefined' && NavPanel.phase === 'peek') {
+                NavPanel.exitPeek();
+            } else if (typeof NavPanel !== 'undefined' && NavPanel.activeField) {
+                NavPanel.deactivateField();
+            } else if (!activeRouteData) {
                 closeSheet();
             }
             return;
@@ -4719,6 +4725,11 @@ async function setLanguageMode(lang) {
     if (typeof initBuildings === 'function') initBuildings();
 
     // Élő alsó panel frissítése in-place az új nyelvre
+    if (typeof NavPanel !== 'undefined' && NavPanel.isActive()) {
+        NavPanel.refreshI18n();
+        if (NavPanel.phase === 'routed') NavPanel.recompute();
+        return;
+    }
     const sheet = document.getElementById('bottom-sheet');
     if (sheet && sheet.classList.contains('open')) {
         if (activeRouteData) {
@@ -4748,6 +4759,11 @@ function setElevatorMode(mode) {
     
     updateSettingsUI();
     buildRoutingGraph(); 
+    if (typeof NavPanel !== 'undefined' && NavPanel.isActive()) {
+        NavPanel.refreshMainEntrance();
+        NavPanel.recompute();
+        NavPanel.renderOptionsButton();
+    }
 }
 
 /**
@@ -5531,7 +5547,8 @@ function changeBuilding(key, autoSearchTerm = null, targetId = null, preserveCam
         }
         settingsModal.classList.remove('visible');
     }
-    if (typeof closeSheet === 'function') closeSheet();
+    const keepNavSheet = Boolean(autoStartNav && typeof NavPanel !== 'undefined' && NavPanel._buildingSwitchInProgress);
+    if (typeof closeSheet === 'function' && !keepNavSheet) closeSheet();
     _resetMapPadding(preserveCamera);
 
     // Rejtsük el a korábbi szintválasztót, hogy ne villanjon be az új épület betöltése előtt
@@ -5577,7 +5594,9 @@ function changeBuilding(key, autoSearchTerm = null, targetId = null, preserveCam
     _clearRoomLabelMarkers();
     
     activePoiCategory = null;
-    pendingNavSource = null;
+    if (typeof NavPanel !== 'undefined' && NavPanel.isActive() && !NavPanel._buildingSwitchInProgress) {
+        NavPanel.close({ restore: false });
+    }
 
     document.getElementById('search-input').value = "";
     updateRightButtonState();
@@ -5973,7 +5992,11 @@ async function loadOsmData() {
                         const lvls = getLevelsFromFeature(target);
                         if (lvls.length > 0 && currentLevel !== lvls[0]) switchLevel(lvls[0]);
                         const shouldStartNav = pendingAutoStartNav;
-                        openSheet(target, shouldStartNav);
+                        if (!shouldStartNav) {
+                            openSheet(target, false);
+                        } else {
+                            selectedFeature = target;
+                        }
                         const tVal = formatFeatureName(target.properties, currentBuildingKey) || pendingSearchTerm || "";
                         document.getElementById('search-input').value = tVal;
                         updateRightButtonState();
@@ -6700,7 +6723,8 @@ function syncSheetLayoutForViewport() {
             sheet.insertBefore(galleryWrapper, header);
         }
         const defaultArt = galleryWrapper.querySelector('.gallery-default-art');
-        if (defaultArt) {
+        const hideGalleryForNav = typeof NavPanel !== 'undefined' && NavPanel.isActive() && NavPanel.phase !== 'peek';
+        if (defaultArt && !hideGalleryForNav) {
             galleryWrapper.style.display = 'block';
             const galleryEl = document.getElementById('room-gallery');
             if (galleryEl) galleryEl.style.display = 'flex';
@@ -6745,6 +6769,34 @@ function syncSheetLayoutForViewport() {
         if (defaultArt) {
             galleryWrapper.style.display = 'none';
         }
+    }
+
+    // #6 NavPanel kártya csatolása (desktopon oldalpanel teteje, mobilon top-bar)
+    const navCard = document.getElementById('nav-card');
+    if (navCard) {
+        const topBar = document.getElementById('top-bar');
+        if (isDesktop) {
+            const handle = document.getElementById('sheet-handle');
+            if (navCard.parentElement !== sheet) {
+                if (handle && handle.parentElement === sheet) {
+                    handle.after(navCard);
+                } else {
+                    sheet.insertBefore(navCard, sheet.firstChild);
+                }
+            }
+        } else if (topBar) {
+            const searchWrapper = document.getElementById('search-wrapper');
+            if (navCard.parentElement !== topBar) {
+                if (searchWrapper && searchWrapper.parentElement === topBar) {
+                    searchWrapper.after(navCard);
+                } else {
+                    topBar.appendChild(navCard);
+                }
+            }
+        }
+    }
+    if (typeof NavPanel !== 'undefined' && NavPanel.isActive()) {
+        NavPanel.render();
     }
 }
 
@@ -7070,43 +7122,31 @@ function openSheet(feature, skipFly = false, options = {}) {
     // Alaphelyzetbe állítjuk a közeli kereső menüt, ha esetleg nyitva maradt volna egy előző keresésből
     if (typeof resetNearbyMenu === 'function') resetNearbyMenu();
 
-    // --- NAVIGÁCIÓ KEZELÉSE ÉS MEGSZAKÍTÁSA ---
-    // Ha jelenleg aktív útvonaltervezés (navigáció) fut
-    if (activeRouteData) {
-        // Ellenőrizzük, hogy a kattintott elem megegyezik-e a már beállított kezdő- vagy végponttal
-        const isStart = activeNavSource && activeNavSource.id === feature.id;
-        const isEnd = activeNavTarget && activeNavTarget.id === feature.id;
-
-        // Ha a felhasználó egy teljesen új (harmadik) helyre kattint, megszakítjuk az aktív navigációt,
-        // A panel nyitva tartása a kijelölés váltásakor
-        if (!isStart && !isEnd) {
-            clearRouteDataOnly(); 
-        }
+    // --- NAVIGÁCIÓ KEZELÉSE (#6 NavPanel) ---
+    if (!IS_EMBED_MODE && !(options && options._fromNavPeek) && typeof NavPanel !== 'undefined' && NavPanel.handleMapPick(feature)) {
+        return;
     }
 
     // Az aktuálisan fókuszban lévő elem globális regisztrálása
     selectedFeature = feature;
-    
-    // Csatlakozópontos (hálózat alapú) indulási pont (Pending Nav Source) kezelése
-    // Ha a felhasználó a "Hova mész innen?" gombot nyomta meg korábban, 
-    // az új kattintás automatikusan elindítja a navigációt e két pont között.
-    if (pendingNavSource) {
-        startNavigation(selectedFeature, pendingNavSource);
-        pendingNavSource = null;
-        // Keresőmező vizuális visszaállítása
-        document.getElementById('search-input').placeholder = (typeof t === 'function' ? t('search.placeholder') : "Keress...");
-        return; // Kilépünk a függvényből, mivel a panel megnyitása helyett útvonaltervezés indul
-    }
 
     const header = document.querySelector('.sheet-header');
     if (header) header.classList.remove('nav-mode');
+
+    // Peek és normál terem nézetben elrejtjük az itinert, és visszaállítjuk a terem adatokat
+    const navItin = document.getElementById('nav-itinerary');
+    if (navItin) navItin.style.display = 'none';
+    const roomDataEl = document.getElementById('room-data-container');
+    if (roomDataEl) roomDataEl.style.display = 'block';
     
     const p = feature.properties || {};
     const isBuildingFeat = p._isBuilding || p._isCampusOverview || p.room === 'building' || p.building || feature._isBuilding;
     const isCustomPin = Boolean(feature._isCustomPin || p._isCustomPin);
 
     const footer = document.querySelector('.sheet-footer');
-    if (footer) footer.style.display = (isBuildingFeat || (isCustomPin && p._isOutsideCampus)) ? 'none' : 'flex';
+    if (footer) footer.style.display = 'flex';
+    const navToBtn = document.querySelector('.btn-nav-to');
+    if (navToBtn) navToBtn.style.display = (isBuildingFeat || (isCustomPin && p._isOutsideCampus)) ? 'none' : 'flex';
     const toiletInfo = getToiletInfo(feature);
 
     // --- 1. KÜLSŐ ADATBÁZIS (ROOM_DATABASE / BUILDING_DATABASE) LEKÉRDEZÉSE ---
@@ -7468,7 +7508,7 @@ function openSheet(feature, skipFly = false, options = {}) {
  * @param {Array<Object>} itinerary - Az útvonal lépéseit (szint, ikon, szöveg) tartalmazó tömb.
  * @param {Object} [sourceFeature] - A kiindulópont GeoJSON térképeleme.
  */
-function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature) {
+function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature, opts = {}) {
     const sheet = document.getElementById('bottom-sheet');
     const header = document.querySelector('.sheet-header');
     
@@ -7534,30 +7574,31 @@ function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature
     const targetName = formatName(targetFeature);
     const sourceName = sourceFeature ? formatName(sourceFeature) : (typeof t === 'function' ? (t('nav.selected_point') || "Kijelölt pont") : "Kijelölt pont");
 
-    // --- 2. FEJLÉC (Header) TARTALMÁNAK FRISSÍTÉSE ---
-    
-    // Főcím: Az utazás becsült idejének kiemelt megjelenítése
+    // --- 2. FEJLÉC (Header) ÉS ROUTE-KÁRTYA TARTALMÁNAK FRISSÍTÉSE ---
     const timeText = typeof t === 'function' ? t('nav.time_minutes', { time: stats.time }) : `${stats.time} perc`;
-    title.innerHTML = `
-        <div style="color:var(--text-main); font-size:26px; font-weight:800; letter-spacing:-0.5px; line-height:1.2;">
-            ${timeText}
-        </div>
-    `;
-    
-    // Alcím: Az össztávolság és a célpont nevének megjelenítése
     const distText = typeof t === 'function' ? t('nav.dist_meters', { dist: stats.dist }) : `${stats.dist} m`;
-    sub.innerHTML = `
-        <div style="font-size:14px; color:var(--text-sub); margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${distText} &bull; ${targetName}">
-            ${distText} <span style="margin:0 4px; opacity:0.5;">&bull;</span> ${targetName}
+    const viaText = typeof buildRouteSummarySubtitle === 'function'
+        ? buildRouteSummarySubtitle(itinerary, sourceFeature, targetFeature)
+        : '';
+    const curMode = (typeof APP_SETTINGS !== 'undefined' && APP_SETTINGS.elevatorMode) ? APP_SETTINGS.elevatorMode : 'balanced';
+    const modeOpt = (typeof NAV_MODE_OPTIONS !== 'undefined') ? NAV_MODE_OPTIONS.find(o => o.id === curMode) : null;
+    const modeBadge = (curMode !== 'balanced' && modeOpt)
+        ? `<span class="nav-mode-badge"><span class="material-symbols-outlined" style="font-size:16px;">${modeOpt.icon}</span></span>`
+        : '';
+
+    // Mobilon a sheet-header peek nézetben tömör összefoglalót mutat (desktopon CSS elrejti, ott a route-card fejléc látszik)
+    title.innerHTML = `
+        <div style="color:var(--text-main); font-size:22px; font-weight:800; letter-spacing:-0.4px; line-height:1.2;">
+            ${timeText} <span style="font-size:14px; font-weight:600; color:var(--text-sub);">&bull; ${distText}</span>${modeBadge}
         </div>
     `;
+    sub.innerHTML = viaText
+        ? `<div style="font-size:13px; color:var(--text-sub); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHTML(viaText)}</div>`
+        : '';
 
-    // --- 3. TARTALOM (Itiner) FELÉPÍTÉSE ---
-    
-    // Az általános helyiségadatok (room-data-container) elrejtése navigációs módban
+    // --- 3. TARTALOM (Multi-route kártyák + kompakt grafikus timeline) ---
     document.getElementById('room-data-container').style.display = 'none';
     
-    // Az útvonalterv konténerének lekérése vagy dinamikus létrehozása, ha még nem létezik
     let itineraryDiv = document.getElementById('nav-itinerary');
     if (!itineraryDiv) {
         itineraryDiv = document.createElement('div');
@@ -7565,54 +7606,78 @@ function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature
         content.appendChild(itineraryDiv);
     }
     itineraryDiv.style.display = 'block';
-    
-    // Az útvonalterv HTML struktúrájának összeállítása
-    let html = `<div style="display:flex; flex-direction:column; gap:12px;">`;
-    
-    const clickToViewText = typeof t === 'function' ? t('nav.click_to_view') : 'Kattints a megtekintéshez';
-    const startText = typeof t === 'function' ? t('nav.start', { source: sourceName }) : `Indulás: ${sourceName}`;
-    const arrivalText = typeof t === 'function' ? t('nav.arrival', { target: targetName }) : `Megérkezés: ${targetName}`;
 
-    // Indulási pont HTML sorának generálása kattintható (fókuszáló) eseménykezelővel
-    html += `
-        <div class="itiner-step clickable-step" onclick="focusOnEndpoint('start')">
-            <div class="itiner-icon start"><span class="material-symbols-outlined">trip_origin</span></div>
-            <div class="itiner-text">
-                <div style="font-weight:bold; font-size:15px; color:var(--text-main);">${startText}</div>
-                <div style="font-size:12px; color:var(--text-sub); margin-top:2px;">${clickToViewText}</div>
-            </div>
-        </div>
-    `;
+    const routesToRender = (typeof NavPanel !== 'undefined' && Array.isArray(NavPanel.routes) && NavPanel.routes.length > 0 && opts && opts._fromSelectRoute)
+        ? NavPanel.routes
+        : [{ id: 'primary', stats, itinerary, sourceFeature, targetFeature, viaText }];
+    const selectedIdx = (typeof NavPanel !== 'undefined' && opts && opts._fromSelectRoute)
+        ? NavPanel.selectedRouteIndex
+        : 0;
 
-    // A navigációs lépések (irányok, szintváltások) iterálása és HTML generálása
-    itinerary.forEach(step => {
-        const safeText = escapeHTML(step.text);
-        const safeIcon = escapeHTML(step.icon);
-        const safeLevel = escapeHTML(step.level);
+    const shareTitle = typeof t === 'function' ? t('sheet.share_title') : 'Megosztás';
+    const minRouteTime = Math.min(...routesToRender.map(r => (r.stats && Number(r.stats.time)) || 0).filter(v => v > 0));
+    let html = `<div class="route-list">`;
+
+    routesToRender.forEach((route, rIdx) => {
+        const isSel = rIdx === selectedIdx;
+        const rTime = typeof t === 'function' ? t('nav.time_minutes', { time: route.stats.time }) : `${route.stats.time} perc`;
+        const rDist = typeof t === 'function' ? t('nav.dist_meters', { dist: route.stats.dist }) : `${route.stats.dist} m`;
+        const speedCls = typeof getRouteSpeedClass === 'function' ? getRouteSpeedClass(route.stats.time, minRouteTime) : 'speed-fast';
+        const rVia = route.viaText || (typeof buildRouteSummarySubtitle === 'function' ? buildRouteSummarySubtitle(route.itinerary, route.sourceFeature, route.targetFeature) : '');
+        const rSourceName = route.sourceFeature ? formatName(route.sourceFeature) : sourceName;
+        const rTargetName = route.targetFeature ? formatName(route.targetFeature) : targetName;
+
         html += `
-            <div class="itiner-step clickable-step" onclick="focusOnRouteSegment(this.dataset.level)" data-level="${safeLevel}">
-                <div class="itiner-icon"><span class="material-symbols-outlined">${safeIcon}</span></div>
-                <div class="itiner-text">
-                    <div style="font-weight:bold; font-size:15px; color:var(--text-main);">${safeText}</div>
-                    <div style="font-size:12px; color:var(--text-sub); margin-top:2px;">${clickToViewText}</div>
+            <div class="route-card${isSel ? ' is-selected' : ''}" data-route-index="${rIdx}">
+                <div class="route-card-header" onclick="if (typeof NavPanel !== 'undefined') NavPanel.selectRoute(${rIdx})">
+                    <div class="route-card-main">
+                        <div class="route-card-top">
+                            <span class="route-card-time ${speedCls}">${rTime}</span>
+                            <span class="route-card-dot">&bull;</span>
+                            <span class="route-card-dist">${rDist}</span>
+                            ${isSel ? modeBadge : ''}
+                        </div>
+                        ${rVia ? `<div class="route-card-via">${escapeHTML(rVia)}</div>` : ''}
+                    </div>
+                    <div class="route-card-actions">
+                        <button class="btn-icon route-card-share" type="button" onclick="event.stopPropagation(); shareCurrentState();" title="${escapeHTML(shareTitle)}" aria-label="${escapeHTML(shareTitle)}">
+                            <span class="material-symbols-outlined">share</span>
+                        </button>
+                        ${rIdx === 0 ? `<button class="btn-icon route-card-close" type="button" onclick="event.stopPropagation(); clearRouteAndClose();" aria-label="${escapeHTML(typeof t === 'function' ? t('common.close') : 'Bezárás')}">
+                            <span class="material-symbols-outlined">close</span>
+                        </button>` : ''}
+                    </div>
+                </div>
+                <div class="route-timeline">
+                    <div class="timeline-step is-start" onclick="focusOnEndpoint('start')">
+                        <div class="timeline-dot"><span class="material-symbols-outlined">trip_origin</span></div>
+                        <span class="timeline-step-label">${rSourceName}</span>
+                    </div>
+        `;
+
+        (route.itinerary || []).forEach(step => {
+            const safeText = escapeHTML(step.text);
+            const safeIcon = escapeHTML(step.icon);
+            const safeLevel = escapeHTML(step.level);
+            html += `
+                    <div class="timeline-step" onclick="focusOnRouteSegment(this.dataset.level)" data-level="${safeLevel}">
+                        <div class="timeline-dot"><span class="material-symbols-outlined">${safeIcon}</span></div>
+                        <span class="timeline-step-label">${safeText}</span>
+                    </div>
+            `;
+        });
+
+        html += `
+                    <div class="timeline-step is-end" onclick="focusOnEndpoint('end')">
+                        <div class="timeline-dot"><span class="material-symbols-outlined">location_on</span></div>
+                        <span class="timeline-step-label">${rTargetName}</span>
+                    </div>
                 </div>
             </div>
         `;
     });
 
-    // Érkezési célpont HTML sorának generálása kattintható (fókuszáló) eseménykezelővel
-    html += `
-        <div class="itiner-step clickable-step" onclick="focusOnEndpoint('end')">
-            <div class="itiner-icon end"><span class="material-symbols-outlined">location_on</span></div>
-            <div class="itiner-text">
-                <div style="font-weight:bold; font-size:15px; color:var(--text-main);">${arrivalText}</div>
-                <div style="font-size:12px; color:var(--text-sub); margin-top:2px;">${clickToViewText}</div>
-            </div>
-        </div>
-    `;
-    // Térköz hozzáadása a tartalom alján a kényelmes görgetés érdekében
-    html += `</div> <div style="height:24px;"></div>`; 
-    
+    html += `</div><div style="height:24px;"></div>`;
     itineraryDiv.innerHTML = html;
 
     // A képgaléria elrejtése navigációs nézetben
@@ -7625,9 +7690,20 @@ function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature
     const footer = document.querySelector('.sheet-footer');
     if (footer) footer.style.display = 'none';
     
-    // A panel megjelenítése és részleges ('peek') állapotba történő összecsukása
+    // A panel megjelenítése és navigációs (közepes) magasságba nyitása mobilon
     sheet.classList.add('open');
-    collapseToPeek(); 
+    if (typeof expandToNavHeight === 'function') {
+        expandToNavHeight();
+    } else {
+        collapseToPeek();
+    }
+
+    if (!(opts && opts.silent) && !(typeof IS_EMBED_MODE !== 'undefined' && IS_EMBED_MODE) && typeof NavPanel !== 'undefined') {
+        NavPanel.onRouteRendered(sourceFeature, targetFeature, stats, itinerary);
+    }
+    if (typeof NavPanel !== 'undefined' && typeof NavPanel._observeRouteAlternatives === 'function') {
+        NavPanel._observeRouteAlternatives();
+    }
 }
 
 /**
@@ -7706,16 +7782,18 @@ function startNavigationToHere() {
         showToast(typeof t === 'function' ? t('toasts.pin_too_far_for_nav') : "A kijelölt pont túl messze van a folyosóktól az útvonaltervezéshez.");
         return;
     }
-    setNavigationTarget(selectedFeature);
-    startNavigation(selectedFeature, null); 
+    if (typeof IS_EMBED_MODE !== 'undefined' && IS_EMBED_MODE) {
+        setNavigationTarget(selectedFeature);
+        startNavigation(selectedFeature, null);
+        return;
+    }
+    NavPanel.open({
+        source: makeMainEntranceEndpoint(currentBuildingKey),
+        target: toNavEndpoint(selectedFeature),
+        restoreFeature: selectedFeature
+    });
 }
 
-/**
- * Beállítja a jelenleg kiválasztott térképelemet navigációs indulási pontként (pendingNavSource).
- * Ezt követően bezárja az információs panelt, és a felhasználó fókuszát a keresőmezőre 
- * irányítja, amelynek helykitöltő (placeholder) szövegét dinamikusan frissíti, 
- * hogy egyértelműsítse a célpont megadásának szükségességét.
- */
 function startNavigationFromHere() {
     if (!selectedFeature) return;
     const p = selectedFeature.properties || {};
@@ -7724,21 +7802,13 @@ function startNavigationFromHere() {
         showToast(typeof t === 'function' ? t('toasts.pin_too_far_for_nav') : "A kijelölt pont túl messze van a folyosóktól az útvonaltervezéshez.");
         return;
     }
-    
-    setNavigationSource(selectedFeature); 
-    closeSheet(); 
-    
-    const input = document.getElementById('search-input');
-    input.value = "";
-    
-    const targetRef = selectedFeature._isCustomPin
-        ? (p.name || (typeof t === 'function' ? t('sheet.custom_pin_title') : "Kijelölt pont"))
-        : (p.ref || "...");
-    input.placeholder = (typeof t === 'function'
-        ? t('search.nav_from_prompt', { target: targetRef })
-        : `Hova mész innen: ${targetRef}?`);
-    
-    input.focus();
+    NavPanel.open({
+        source: toNavEndpoint(selectedFeature),
+        target: null,
+        activeField: 'target',
+        focusInput: typeof isDesktopSidePanel === 'function' ? isDesktopSidePanel() : false,
+        restoreFeature: selectedFeature
+    });
 }
 
 /**
@@ -7889,7 +7959,7 @@ function closeSheet() {
     const nearbyBtn = document.querySelector('.btn-nearby');
     if (nearbyBtn) nearbyBtn.style.display = 'flex';
 
-    if (typeof clearCustomPin === 'function') {
+    if (typeof clearCustomPin === 'function' && !(typeof NavPanel !== 'undefined' && typeof activeCustomPinFeature !== 'undefined' && NavPanel.isEndpointFeature(activeCustomPinFeature))) {
         clearCustomPin();
     }
 
@@ -7936,7 +8006,8 @@ function closeSheet() {
     });
 }
 
-function clearRouteDataOnly() {
+function clearRouteDataOnly(opts = {}) {
+    const keepPanel = Boolean(opts && opts.keepPanel);
     _resetMapPadding();
     if (_mapLayersInitialized) {
         if (map.getSource('route-geojson')) map.getSource('route-geojson').setData({ type: 'FeatureCollection', features: [] });
@@ -7948,22 +8019,25 @@ function clearRouteDataOnly() {
     _clearPoiMarkers();
     activePoiCategory = null;
     
-    pendingNavSource = null;
     activeRouteData = null;
     activeNavSource = null;
     activeNavTarget = null;
     currentRoutePath = [];
     
-    const input = document.getElementById('search-input');
-    input.placeholder = (typeof t === 'function' ? t('search.placeholder') : "Keress...");
-    input.value = ""; 
-    updateRightButtonState();
+    if (!keepPanel) {
+        const input = document.getElementById('search-input');
+        if (input) {
+            input.placeholder = (typeof t === 'function' ? t('search.placeholder') : "Keress...");
+            input.value = "";
+        }
+        updateRightButtonState();
+    }
 
     const header = document.querySelector('.sheet-header');
-    if (header) header.classList.remove('nav-mode');
+    if (header && !keepPanel) header.classList.remove('nav-mode');
 
     const footer = document.querySelector('.sheet-footer');
-    if (footer) footer.style.display = 'flex'; 
+    if (footer && !keepPanel) footer.style.display = 'flex'; 
     
     const btnTo = document.querySelector('.btn-nav-to');
     const btnFrom = document.querySelector('.btn-nav-from');
@@ -7973,10 +8047,19 @@ function clearRouteDataOnly() {
     const itinerDiv = document.getElementById('nav-itinerary');
     if (itinerDiv) itinerDiv.style.display = 'none';
     
-    document.getElementById('room-data-container').style.display = 'block';
+    const roomData = document.getElementById('room-data-container');
+    if (roomData && !keepPanel) roomData.style.display = 'block';
 }
 
 function clearRouteAndClose() {
+    if (typeof NavPanel !== 'undefined' && NavPanel.phase === 'peek') {
+        NavPanel.exitPeek();
+        return;
+    }
+    if (typeof NavPanel !== 'undefined' && NavPanel.isActive()) {
+        NavPanel.close({ restore: false });
+        return;
+    }
     clearRouteDataOnly();
     closeSheet();
 }
@@ -8193,6 +8276,56 @@ function selectCoordinateResult(coordMatch) {
     }
 }
 
+/**
+ * Összegyűjti és rangsorolja a keresési találatokat (épületek, helyi és más épületek).
+ * @param {string} term
+ * @returns {Array<Object>}
+ */
+function collectSearchHits(term) {
+    if (!term || term.length < 1) return [];
+    const buildingHits = searchCampusBuildings(term);
+    const localHits = term.length >= 2 ? smartFilter(term) : [];
+    const otherHits = term.length >= 2 ? searchOtherBuildings(term) : [];
+    return mergeSearchResults(localHits, otherHits, buildingHits);
+}
+
+/**
+ * Létrehoz egy megjeleníthető DOM sort (.result-item) egy keresési találathoz.
+ * @param {Object} hit
+ * @returns {HTMLDivElement}
+ */
+function buildSearchResultRow(hit) {
+    const div = document.createElement('div');
+    div.className = 'result-item';
+
+    const displayName = hit._isBuilding
+        ? (hit.properties.name || `${hit._buildingKey} épület`)
+        : (formatFeatureName(hit.properties, hit._buildingKey) || "???");
+    const rawLvl = getLevelsFromFeature(hit)[0] || hit.properties.level || "?";
+    const lvl = hit.properties['level:ref'] || (hit._isLocal && typeof levelAliases !== 'undefined' && levelAliases[rawLvl]) || rawLvl;
+
+    let levelBadge = "";
+    const tagBadge = hit._matchedTag
+        ? ` · <span class="material-symbols-outlined" style="font-size:13px; vertical-align:text-bottom; margin-right:2px; opacity:0.85;">${hit._matchedTagIcon}</span>${escapeHTML(hit._matchedTag)}`
+        : "";
+    if (hit._isBuilding) {
+        const bType = typeof t === 'function' ? t('types.building', 'Épület') : 'Épület';
+        levelBadge = `(${bType})`;
+        div.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:text-bottom; margin-right:5px; opacity:0.8;">apartment</span>${escapeHTML(displayName)} <span style="opacity:0.6; font-size:12px; margin-left:5px;">${levelBadge}</span>`;
+    } else if (hit._isLocal) {
+        levelBadge = typeof t === 'function' ? t('search.level_badge', { level: escapeHTML(lvl) }) : `(Szint: ${escapeHTML(lvl)})`;
+        div.innerHTML = `${escapeHTML(displayName)} <span style="opacity:0.6; font-size:12px; margin-left:5px;">${levelBadge}${tagBadge}</span>`;
+    } else {
+        const bName = getBuildingName(hit._buildingKey);
+        const rawBadge = typeof t === 'function' ? t('search.level_badge', { level: escapeHTML(lvl) }) : `Szint: ${escapeHTML(lvl)}`;
+        levelBadge = `(${escapeHTML(bName)}, ${rawBadge.replace(/^\(|\)$/g, '')})`;
+        div.innerHTML = `${escapeHTML(displayName)} <span style="opacity:0.6; font-size:12px; margin-left:5px;">${levelBadge}${tagBadge}</span>`;
+    }
+    div._displayName = displayName;
+    if (div.dataset) div.dataset.displayName = displayName;
+    return div;
+}
+
 function _executeSearch(e) {
     // A keresett kifejezés kinyerése és a felesleges szóközök eltávolítása
     const term = (e && e.target && e.target.value !== undefined) ? e.target.value.trim() : (document.getElementById('search-input')?.value || '').trim();
@@ -8349,40 +8482,13 @@ function _executeSearch(e) {
 
     // --- Autocomplete Találatok (Épületek, Helyi és Más Épületek) ---
     if (term.length >= 1) {
-        const buildingHits = searchCampusBuildings(term);
-        const localHits = term.length >= 2 ? smartFilter(term) : [];
-        const otherHits = term.length >= 2 ? searchOtherBuildings(term) : [];
-        const allHits = mergeSearchResults(localHits, otherHits, buildingHits);
+        const allHits = collectSearchHits(term);
 
         if (allHits.length > 0) {
             // A találati listát 7 legrelevánsabb elemre korlátozzuk
             allHits.slice(0, 7).forEach(hit => {
-                const div = document.createElement('div');
-                div.className = 'result-item';
-                
-                let displayName = hit._isBuilding 
-                    ? (hit.properties.name || `${hit._buildingKey} épület`)
-                    : (formatFeatureName(hit.properties, hit._buildingKey) || "???");
-                const rawLvl = getLevelsFromFeature(hit)[0] || hit.properties.level || "?";
-                const lvl = hit.properties['level:ref'] || (hit._isLocal && typeof levelAliases !== 'undefined' && levelAliases[rawLvl]) || rawLvl;
-                
-                let levelBadge = "";
-                const tagBadge = hit._matchedTag 
-                    ? ` · <span class="material-symbols-outlined" style="font-size:13px; vertical-align:text-bottom; margin-right:2px; opacity:0.85;">${hit._matchedTagIcon}</span>${escapeHTML(hit._matchedTag)}`
-                    : "";
-                if (hit._isBuilding) {
-                    const bType = typeof t === 'function' ? t('types.building', 'Épület') : 'Épület';
-                    levelBadge = `(${bType})`;
-                    div.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px; vertical-align:text-bottom; margin-right:5px; opacity:0.8;">apartment</span>${escapeHTML(displayName)} <span style="opacity:0.6; font-size:12px; margin-left:5px;">${levelBadge}</span>`;
-                } else if (hit._isLocal) {
-                    levelBadge = typeof t === 'function' ? t('search.level_badge', { level: escapeHTML(lvl) }) : `(Szint: ${escapeHTML(lvl)})`;
-                    div.innerHTML = `${escapeHTML(displayName)} <span style="opacity:0.6; font-size:12px; margin-left:5px;">${levelBadge}${tagBadge}</span>`;
-                } else {
-                    const bName = getBuildingName(hit._buildingKey);
-                    const rawBadge = typeof t === 'function' ? t('search.level_badge', { level: escapeHTML(lvl) }) : `Szint: ${escapeHTML(lvl)}`;
-                    levelBadge = `(${escapeHTML(bName)}, ${rawBadge.replace(/^\(|\)$/g, '')})`;
-                    div.innerHTML = `${escapeHTML(displayName)} <span style="opacity:0.6; font-size:12px; margin-left:5px;">${levelBadge}${tagBadge}</span>`;
-                }
+                const div = buildSearchResultRow(hit);
+                const displayName = div._displayName || (div.dataset && div.dataset.displayName) || "???";
                 
                 // Kattintás esemény egy specifikus javaslatra: Fókuszálás, panel megnyitása és lista elrejtése
                 div.onclick = () => { 
@@ -8804,8 +8910,137 @@ function renderPoiMarker(poi) {
  * @param {Object} feature - GeoJSON feature or custom pin object.
  * @returns {Object|null}
  */
+function isMainEntranceFeature(feature) {
+    return Boolean(feature && (feature.id === 'main_entrance_virtual' || (feature.properties && feature.properties._isMainEntranceVirtual)));
+}
+
+function makeMainEntranceEndpoint(buildingKey = currentBuildingKey) {
+    const b = String(buildingKey || currentBuildingKey || '').toUpperCase();
+    const isAcc = typeof APP_SETTINGS !== 'undefined' && APP_SETTINGS.elevatorMode === 'wheelchair';
+    const bName = typeof getBuildingName === 'function' ? getBuildingName(b) : `${b} épület`;
+    const name = typeof t === 'function'
+        ? t(isAcc ? 'nav_panel.main_entrance_accessible' : 'nav_panel.main_entrance')
+        : (isAcc ? 'Akadálymentes főbejárat' : 'Főbejárat');
+    return {
+        kind: 'main_entrance',
+        type: 'main_entrance',
+        id: `main_entrance:${b}`,
+        name,
+        subTitle: bName,
+        buildingKey: b,
+        level: null,
+        lat: mainEntranceNode ? mainEntranceNode.lat : undefined,
+        lng: mainEntranceNode ? mainEntranceNode.lon : undefined,
+        feature: null,
+        remote: null,
+        isCustomPin: false,
+        icon: isAcc ? 'accessible' : 'door_front'
+    };
+}
+
+function makeRemoteEndpoint(hit) {
+    if (!hit) return null;
+    const p = hit.properties || {};
+    const b = String(hit._buildingKey || p._buildingKey || '').toUpperCase();
+    const name = (typeof formatFeatureName === 'function' ? formatFeatureName(p, b) : null) || p.ref || p.name || 'Helyszín';
+    const lvl = (typeof getLevelsFromFeature === 'function' ? getLevelsFromFeature(hit)[0] : null) || p.level || null;
+    const bName = typeof getBuildingName === 'function' ? getBuildingName(b) : `${b} épület`;
+    const lvlShort = lvl != null
+        ? (typeof t === 'function' ? t('nav_panel.level_short', { level: lvl }) : `${lvl}. szint`)
+        : '';
+    const autoTerm = (typeof getCanonicalRoomCode === 'function' ? getCanonicalRoomCode(p, b) : null) || p.ref || p.name || name;
+    return {
+        kind: 'remote',
+        type: 'room',
+        id: `remote:${b}:${hit.id || autoTerm}`,
+        name,
+        subTitle: lvlShort ? `${bName}, ${lvlShort}` : bName,
+        buildingKey: b,
+        level: lvl,
+        lat: undefined,
+        lng: undefined,
+        feature: null,
+        remote: { hitId: hit.id, autoTerm, level: lvl },
+        isCustomPin: false,
+        icon: 'location_on'
+    };
+}
+
+function createMainEntranceVirtualFeature() {
+    if (!mainEntranceNode) return null;
+    let entranceName = typeof t === 'function' ? (t('nav_panel.main_entrance') || 'Főbejárat') : 'Főbejárat';
+    if (mainEntranceNode.properties) {
+        if (mainEntranceNode.properties.wheelchair === 'yes' || (typeof APP_SETTINGS !== 'undefined' && APP_SETTINGS.elevatorMode === 'wheelchair')) {
+            entranceName = typeof t === 'function' ? (t('nav_panel.main_entrance_accessible') || 'Akadálymentes főbejárat') : 'Akadálymentes főbejárat';
+        } else if (mainEntranceNode.properties.entrance && mainEntranceNode.properties.entrance !== 'main') {
+            entranceName = typeof t === 'function' ? (t('types.entrance') || 'Bejárat') : 'Bejárat';
+        }
+    }
+    return {
+        type: 'Feature',
+        id: 'main_entrance_virtual',
+        geometry: {
+            type: 'Point',
+            coordinates: [mainEntranceNode.lon, mainEntranceNode.lat]
+        },
+        properties: {
+            name: entranceName,
+            level: mainEntranceNode.level,
+            _isMainEntranceVirtual: true
+        }
+    };
+}
+
+function resolveNavEndpointDisplayName(feature, buildingKey) {
+    if (!feature) return typeof t === 'function' ? (t('nav.selected_point') || 'Kijelölt pont') : 'Kijelölt pont';
+    const p = feature.properties || {};
+    const isCustomPin = Boolean(feature._isCustomPin || p._isCustomPin);
+    if (isCustomPin) {
+        return p.name || (typeof t === 'function' ? t('sheet.custom_pin_title') : 'Kijelölt pont');
+    }
+    if (typeof getToiletInfo === 'function') {
+        const toiletInfo = getToiletInfo(feature);
+        if (toiletInfo) {
+            return toiletInfo.ref ? `${toiletInfo.name} • ${toiletInfo.ref}` : toiletInfo.name;
+        }
+    }
+    let name = typeof formatFeatureName === 'function' ? formatFeatureName(p, buildingKey) : (p.ref || p.name || '');
+    if (name && !isNaN(name) && String(name).length > 5) {
+        name = '';
+    }
+    if (!name && typeof POI_TYPES !== 'undefined') {
+        for (const key in POI_TYPES) {
+            if (POI_TYPES[key] && typeof POI_TYPES[key].filter === 'function' && POI_TYPES[key].filter(p)) {
+                name = POI_TYPES[key].name;
+                break;
+            }
+        }
+    }
+    if (!name && typeof getHungarianType === 'function') {
+        name = getHungarianType(p);
+    }
+    if (!name) {
+        name = p.ref || p.name || (typeof t === 'function' ? (t('nav.selected_point') || 'Kijelölt pont') : 'Kijelölt pont');
+    }
+    return String(name);
+}
+
+function resolveNavEndpointIcon(feature, isCustomPin) {
+    if (isCustomPin) return 'push_pin';
+    const p = (feature && feature.properties) || {};
+    if (typeof getToiletInfo === 'function' && getToiletInfo(feature)) return 'wc';
+    if (p.highway === 'elevator' || p.amenity === 'elevator' || p.elevator === 'yes') return 'elevator';
+    if (p.highway === 'steps' || p.stairs === 'yes' || p.room === 'stairs' || p.indoor === 'steps') return 'stairs';
+    if (p.amenity === 'vending_machine' && p.vending && String(p.vending).includes('coffee')) return 'local_cafe';
+    if (p.amenity === 'cafe' || p.amenity === 'restaurant' || p.amenity === 'fast_food') return 'restaurant';
+    if (p.amenity === 'vending_machine') return 'local_convenience_store';
+    return 'location_on';
+}
+
 function toNavEndpoint(feature) {
     if (!feature) return null;
+    if (feature.kind && feature.id !== undefined && feature.id !== null && ('feature' in feature)) return feature;
+    if (isMainEntranceFeature(feature)) return makeMainEntranceEndpoint(feature._buildingKey || currentBuildingKey);
     const p = feature.properties || {};
     const isCustomPin = Boolean(feature._isCustomPin || p._isCustomPin);
     const b = (feature._buildingKey || p._buildingKey || currentBuildingKey || "").toUpperCase();
@@ -8821,21 +9056,41 @@ function toNavEndpoint(feature) {
             lat = c.geometry.coordinates[1];
         } catch (e) {}
     }
-    const name = isCustomPin 
-        ? (p.name || (typeof t === 'function' ? t('sheet.custom_pin_title') : 'Kijelölt pont'))
-        : (typeof formatFeatureName === 'function' ? formatFeatureName(feature, b) : (p.ref || p.name || 'Helyszín'));
+    const name = resolveNavEndpointDisplayName(feature, b);
+    const bName = typeof getBuildingName === 'function' ? getBuildingName(b) : `${b} épület`;
+    const subTitle = isCustomPin
+        ? (p._subTitle || '')
+        : (typeof t === 'function' ? t('nav_panel.building_level', { building: bName, level: lvl }) : `${b} épület, ${lvl}. szint`);
+
+    let stableId;
+    if (feature.id !== undefined && feature.id !== null && feature.id !== '') {
+        stableId = feature.id;
+    } else if (feature._originalId !== undefined && feature._originalId !== null && feature._originalId !== '') {
+        stableId = feature._originalId;
+    } else if (p && p.osm_id !== undefined && p.osm_id !== null && p.osm_id !== '') {
+        stableId = p.osm_id;
+    } else if (p && p.id !== undefined && p.id !== null && p.id !== '') {
+        stableId = p.id;
+    } else if (lat !== undefined && lng !== undefined) {
+        stableId = `feat_${b}_${lvl}_${Number(lat).toFixed(6)}_${Number(lng).toFixed(6)}`;
+    } else {
+        stableId = `endpoint_${Date.now()}`;
+    }
 
     return {
-        id: feature.id || (p && (p.osm_id || p.id)) || `endpoint_${Date.now()}`,
+        kind: isCustomPin ? 'coord' : 'room',
+        id: stableId,
         type: isCustomPin ? 'coord' : (p._isBuilding ? 'building' : 'room'),
         name: name,
-        subTitle: isCustomPin ? (p._subTitle || '') : `${b} épület, ${lvl}. szint`,
+        subTitle: subTitle,
         buildingKey: b,
         level: lvl,
         lat: lat,
         lng: lng,
         feature: feature,
-        isCustomPin: isCustomPin
+        remote: null,
+        isCustomPin: isCustomPin,
+        icon: resolveNavEndpointIcon(feature, isCustomPin)
     };
 }
 
@@ -8847,12 +9102,10 @@ function toNavEndpoint(feature) {
 function setNavigationSource(endpointOrFeature) {
     if (!endpointOrFeature) {
         activeNavSource = null;
-        pendingNavSource = null;
         return null;
     }
-    const endpoint = (endpointOrFeature.type && endpointOrFeature.feature) ? endpointOrFeature : toNavEndpoint(endpointOrFeature);
+    const endpoint = (endpointOrFeature.kind && ('feature' in endpointOrFeature)) ? endpointOrFeature : toNavEndpoint(endpointOrFeature);
     activeNavSource = endpoint.feature;
-    pendingNavSource = endpoint.feature;
     return endpoint;
 }
 
@@ -8866,9 +9119,1100 @@ function setNavigationTarget(endpointOrFeature) {
         activeNavTarget = null;
         return null;
     }
-    const endpoint = (endpointOrFeature.type && endpointOrFeature.feature) ? endpointOrFeature : toNavEndpoint(endpointOrFeature);
+    const endpoint = (endpointOrFeature.kind && ('feature' in endpointOrFeature)) ? endpointOrFeature : toNavEndpoint(endpointOrFeature);
     activeNavTarget = endpoint.feature;
     return endpoint;
+}
+
+// === NAV PANEL (#6) ===
+
+function getRouteSpeedClass(routeTime, minTime) {
+    const tVal = Number(routeTime) || 0;
+    const mVal = Number(minTime) || 0;
+    if (!mVal || mVal <= 0 || tVal <= mVal * 1.1) return 'speed-fast';
+    if (tVal <= mVal * 1.3) return 'speed-medium';
+    return 'speed-slow';
+}
+
+function buildRouteSummarySubtitle(itinerary, sourceFeature, targetFeature) {
+    const steps = Array.isArray(itinerary) ? itinerary : [];
+    let hasStairs = false;
+    let hasElevator = false;
+    let bridgeName = null;
+
+    for (const s of steps) {
+        if (!s) continue;
+        if (s.type === 'bridge') {
+            if (!bridgeName) {
+                const m = typeof s.text === 'string' ? s.text.match(/a\(z\)\s+(.+)$/i) : null;
+                bridgeName = (m && m[1]) ? m[1] : (s.bridgeName || null);
+            }
+        }
+        if (s.icon === 'stairs') hasStairs = true;
+        if (s.icon === 'elevator') hasElevator = true;
+    }
+
+    let modePart = '';
+    if (hasStairs && hasElevator) {
+        modePart = typeof t === 'function' ? t('nav_panel.via_mixed') : 'Lépcsőn és lifttel';
+    } else if (hasElevator) {
+        modePart = typeof t === 'function' ? t('nav_panel.via_elevator') : 'Lifttel';
+    } else if (hasStairs) {
+        modePart = typeof t === 'function' ? t('nav_panel.via_stairs') : 'Lépcsőn át';
+    }
+
+    if (bridgeName) {
+        const bridgePart = typeof t === 'function' ? t('nav_panel.via_bridge', { name: bridgeName }) : `${bridgeName} át`;
+        return modePart ? `${bridgePart} • ${modePart}` : bridgePart;
+    }
+
+    if (modePart) return modePart;
+    return typeof t === 'function' ? t('nav_panel.via_same_level') : 'Azonos szinten';
+}
+
+const NAV_MODE_OPTIONS = [
+    { id: 'balanced', icon: 'directions_walk', titleKey: 'nav_panel.mode_balanced', subKey: 'nav_panel.mode_balanced_sub' },
+    { id: 'stairs', icon: 'stairs', titleKey: 'nav_panel.mode_stairs', subKey: 'nav_panel.mode_stairs_sub' },
+    { id: 'elevator', icon: 'elevator', titleKey: 'nav_panel.mode_elevator', subKey: 'nav_panel.mode_elevator_sub' },
+    { id: 'wheelchair', icon: 'accessible', titleKey: 'nav_panel.mode_wheelchair', subKey: 'nav_panel.mode_wheelchair_sub' }
+];
+
+const NavPanel = {
+    phase: 'closed', // 'closed'|'editing'|'routed'|'error'|'crossBuilding'|'peek'
+    source: null,
+    target: null,
+    activeField: null, // 'source'|'target'|null
+    pickHintVisible: false,
+    collapsed: false,
+    peekFeature: null,
+    restoreFeature: null,
+    lastRoute: null,
+    routes: [],
+    selectedRouteIndex: 0,
+    lastError: null,
+    _historyPushed: false,
+    _optionsOpen: false,
+    _resultsIndex: -1,
+    _buildingSwitchInProgress: false,
+    _debounceTimer: null,
+    _eventsBound: false,
+
+    isActive() {
+        return this.phase !== 'closed';
+    },
+
+    isEndpointFeature(feat) {
+        if (!feat || !this.isActive()) return false;
+        return (this.source && this.source.feature === feat) || (this.target && this.target.feature === feat);
+    },
+
+    _bindEvents() {
+        if (this._eventsBound || typeof document === 'undefined') return;
+        this._eventsBound = true;
+
+        ['source', 'target'].forEach(field => {
+            const input = document.getElementById(`nav-input-${field}`);
+            if (!input) return;
+
+            input.addEventListener('focus', () => {
+                if (!this.isActive()) return;
+                this.activateField(field, { focusInput: false });
+            });
+
+            input.addEventListener('blur', () => {
+                setTimeout(() => {
+                    if (!this.isActive()) return;
+                    if (typeof document !== 'undefined' && document.activeElement === input) return;
+                    const expected = this[field] ? this[field].name : '';
+                    if (input.value !== expected) {
+                        input.value = expected;
+                        this._updateClearButtons();
+                    }
+                }, 160);
+            });
+
+            input.addEventListener('input', () => {
+                if (!this.isActive()) return;
+                this.activeField = field;
+                this.pickHintVisible = false;
+                this._updateClearButtons();
+                if (this._debounceTimer) clearTimeout(this._debounceTimer);
+                this._debounceTimer = setTimeout(() => {
+                    this._renderDropdown(input.value);
+                }, 150);
+            });
+
+            input.addEventListener('keydown', (e) => {
+                if (!this.isActive()) return;
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    this.deactivateField();
+                    input.blur();
+                    return;
+                }
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    this._moveDropdownSelection(e.key === 'ArrowDown' ? 1 : -1);
+                    return;
+                }
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    this._selectHighlightedDropdownItem();
+                    return;
+                }
+            });
+
+            const fieldWrap = input.closest ? input.closest('.nav-field') : null;
+            const clearBtn = fieldWrap ? fieldWrap.querySelector('.nav-field-clear') : null;
+            if (clearBtn) {
+                clearBtn.addEventListener('mousedown', (e) => e.preventDefault());
+                clearBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.clearField(field);
+                });
+            }
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!this.isActive()) return;
+            const card = document.getElementById('nav-card');
+            if (card && !card.contains(e.target)) {
+                if (this._optionsOpen) this.closeOptions();
+            }
+        });
+    },
+
+    open(opts = {}) {
+        if (typeof IS_EMBED_MODE !== 'undefined' && IS_EMBED_MODE) return;
+        this._bindEvents();
+
+        const wasClosed = !this.isActive();
+        this.source = opts.source ? toNavEndpoint(opts.source) : null;
+        this.target = opts.target ? toNavEndpoint(opts.target) : null;
+        this.restoreFeature = opts.restoreFeature !== undefined ? opts.restoreFeature : this.restoreFeature;
+        this.peekFeature = null;
+        this.lastError = null;
+        this._optionsOpen = false;
+        this.pickHintVisible = false;
+        this.collapsed = false;
+
+        if (typeof document !== 'undefined' && document.body) {
+            document.body.classList.add('nav-active');
+        }
+        const sheet = typeof document !== 'undefined' ? document.getElementById('bottom-sheet') : null;
+        if (sheet) {
+            sheet.classList.remove('nav-peek');
+            sheet.classList.add('open');
+        }
+        if (typeof syncSheetLayoutForViewport === 'function') {
+            syncSheetLayoutForViewport();
+        }
+
+        if (wasClosed && typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
+            try {
+                window.history.pushState({ bmeNav: true }, '');
+                this._historyPushed = true;
+            } catch (e) {}
+        }
+
+        if (this.source && this.target && !opts.activeField) {
+            this.activeField = null;
+            this.recompute();
+        } else {
+            this.phase = 'editing';
+            this.activeField = opts.activeField || (!this.target ? 'target' : 'source');
+            this.render();
+            this._renderEmptyEditingSheet();
+            this._renderDropdown('');
+            if (opts.focusInput) {
+                const inp = typeof document !== 'undefined' ? document.getElementById(`nav-input-${this.activeField}`) : null;
+                if (inp && typeof inp.focus === 'function') {
+                    setTimeout(() => inp.focus(), 40);
+                }
+            }
+        }
+    },
+
+    close(opts = {}) {
+        const fromPopstate = Boolean(opts.fromPopstate);
+        const restore = opts.restore !== false;
+
+        if (!this.isActive()) return;
+
+        if (!fromPopstate && this._historyPushed && typeof window !== 'undefined' && window.history && window.history.state && window.history.state.bmeNav) {
+            this._pendingCloseRestore = restore;
+            window.history.back();
+            return;
+        }
+
+        const doRestore = this._pendingCloseRestore !== undefined ? this._pendingCloseRestore : restore;
+        this._pendingCloseRestore = undefined;
+        const prevRestore = this.restoreFeature;
+
+        this.phase = 'closed';
+        this.source = null;
+        this.target = null;
+        this.activeField = null;
+        this.pickHintVisible = false;
+        this.collapsed = false;
+        this.peekFeature = null;
+        this.restoreFeature = null;
+        this.lastRoute = null;
+        this.routes = [];
+        this.selectedRouteIndex = 0;
+        this.lastError = null;
+        this._optionsOpen = false;
+        this._historyPushed = false;
+
+        if (typeof document !== 'undefined') {
+            if (document.body) document.body.classList.remove('nav-active');
+            const card = document.getElementById('nav-card');
+            if (card) card.hidden = true;
+            const peekBar = document.getElementById('nav-peek-bar');
+            if (peekBar) peekBar.hidden = true;
+            const sheet = document.getElementById('bottom-sheet');
+            if (sheet) sheet.classList.remove('nav-peek');
+            const res = document.getElementById('nav-results');
+            if (res) res.hidden = true;
+            const optMenu = document.getElementById('nav-options-menu');
+            if (optMenu) optMenu.hidden = true;
+        }
+
+        if (typeof clearRouteDataOnly === 'function') {
+            clearRouteDataOnly();
+        }
+
+        if (doRestore && prevRestore && typeof openSheet === 'function') {
+            openSheet(prevRestore);
+        } else if (typeof closeSheet === 'function') {
+            closeSheet();
+        }
+    },
+
+    setEndpoint(field, endpointOrFeature) {
+        if (!field || (field !== 'source' && field !== 'target')) return;
+        const ep = endpointOrFeature ? toNavEndpoint(endpointOrFeature) : null;
+
+        if (this.phase === 'peek') {
+            const sheet = typeof document !== 'undefined' ? document.getElementById('bottom-sheet') : null;
+            if (sheet) sheet.classList.remove('nav-peek');
+            this.peekFeature = null;
+        }
+
+        this[field] = ep;
+        this.pickHintVisible = false;
+        this.activeField = null;
+        this._hideDropdown();
+
+        if (this.source && this.target) {
+            this.recompute();
+        } else {
+            const other = field === 'source' ? 'target' : 'source';
+            this.phase = 'editing';
+            this.activeField = other;
+            this.render();
+            this._renderEmptyEditingSheet();
+            this._renderDropdown('');
+        }
+    },
+
+    clearField(field) {
+        if (field !== 'source' && field !== 'target') return;
+        this[field] = null;
+        this.activeField = field;
+        this.phase = 'editing';
+        this.collapsed = false;
+        this.pickHintVisible = false;
+        if (typeof clearRouteDataOnly === 'function') {
+            clearRouteDataOnly({ keepPanel: true });
+        }
+        this.render();
+        this._renderEmptyEditingSheet();
+        this._renderDropdown('');
+        const inp = typeof document !== 'undefined' ? document.getElementById(`nav-input-${field}`) : null;
+        if (inp) {
+            inp.value = '';
+            if (typeof inp.focus === 'function') inp.focus();
+        }
+    },
+
+    swap() {
+        const tmp = this.source;
+        this.source = this.target;
+        this.target = tmp;
+        this.activeField = null;
+        this.pickHintVisible = false;
+        this._hideDropdown();
+        this.recompute();
+    },
+
+    activateField(field, opts = {}) {
+        if (field !== 'source' && field !== 'target') return;
+        this.activeField = field;
+        this.collapsed = false;
+        this.pickHintVisible = false;
+        this._optionsOpen = false;
+        this.render();
+        const inp = typeof document !== 'undefined' ? document.getElementById(`nav-input-${field}`) : null;
+        if (inp) {
+            if (opts.focusInput && typeof inp.focus === 'function') inp.focus();
+            if (typeof inp.select === 'function' && this[field]) inp.select();
+        }
+        this._renderDropdown('');
+    },
+
+    deactivateField() {
+        this.activeField = null;
+        this.pickHintVisible = false;
+        this._hideDropdown();
+        this.render();
+    },
+
+    expand() {
+        this.collapsed = false;
+        this.render();
+    },
+
+    collapse() {
+        if (typeof isDesktopSidePanel === 'function' && isDesktopSidePanel()) return;
+        this.collapsed = true;
+        this.activeField = null;
+        this.pickHintVisible = false;
+        this._hideDropdown();
+        this.render();
+    },
+
+    toggleOptions() {
+        if (this._optionsOpen) {
+            this.closeOptions();
+        } else {
+            this._optionsOpen = true;
+            this._hideDropdown();
+            this._renderOptionsMenu();
+            this.render();
+        }
+    },
+
+    closeOptions() {
+        this._optionsOpen = false;
+        const menu = typeof document !== 'undefined' ? document.getElementById('nav-options-menu') : null;
+        if (menu) menu.hidden = true;
+        this.render();
+    },
+
+    refreshMainEntrance() {
+        if (this.source && this.source.kind === 'main_entrance') {
+            this.source = makeMainEntranceEndpoint(this.source.buildingKey);
+        }
+        if (this.target && this.target.kind === 'main_entrance') {
+            this.target = makeMainEntranceEndpoint(this.target.buildingKey);
+        }
+    },
+
+    refreshI18n() {
+        this.refreshMainEntrance();
+        this.render();
+        if (this._optionsOpen) this._renderOptionsMenu();
+        if (this.phase === 'editing') this._renderEmptyEditingSheet();
+        else if (this.phase === 'crossBuilding') this._renderCrossBuildingSheet(this.source, this.target);
+        else if (this.phase === 'error' && this.lastError) this._renderErrorSheet(this.lastError.reason);
+    },
+
+    recompute() {
+        const { source, target } = this;
+        if (!source || !target) {
+            this.phase = 'editing';
+            this.render();
+            this._renderEmptyEditingSheet();
+            return;
+        }
+
+        if (source.id === target.id) {
+            this.onRouteFailed('same_endpoint');
+            return;
+        }
+
+        const curB = String(currentBuildingKey || '').toUpperCase();
+        const sB = String(source.buildingKey || curB).toUpperCase();
+        const tB = String(target.buildingKey || curB).toUpperCase();
+        if (sB !== tB || source.kind === 'remote' || target.kind === 'remote' || tB !== curB) {
+            if (typeof clearRouteDataOnly === 'function') {
+                clearRouteDataOnly({ keepPanel: true });
+            }
+            this.phase = 'crossBuilding';
+            this.collapsed = false;
+            this.render();
+            this._renderCrossBuildingSheet(source, target);
+            return;
+        }
+
+        const fromFeature = source.kind === 'main_entrance' ? null : source.feature;
+        const targetFeature = target.kind === 'main_entrance' ? createMainEntranceVirtualFeature() : target.feature;
+        if (!targetFeature) {
+            this.onRouteFailed('no_target');
+            return;
+        }
+
+        if (typeof startNavigation === 'function') {
+            startNavigation(targetFeature, fromFeature, { origin: 'navpanel' });
+        }
+    },
+
+    onRouteRendered(sourceFeature, targetFeature, stats, itinerary) {
+        if (typeof IS_EMBED_MODE !== 'undefined' && IS_EMBED_MODE) return;
+        this._buildingSwitchInProgress = false;
+        this._bindEvents();
+
+        const wasClosed = !this.isActive();
+        this.source = (!sourceFeature || isMainEntranceFeature(sourceFeature))
+            ? makeMainEntranceEndpoint(currentBuildingKey)
+            : toNavEndpoint(sourceFeature);
+        this.target = targetFeature ? toNavEndpoint(targetFeature) : this.target;
+        this.phase = 'routed';
+        this.activeField = null;
+        this.pickHintVisible = false;
+        this.lastError = null;
+        const viaText = buildRouteSummarySubtitle(itinerary, sourceFeature, targetFeature);
+        this.lastRoute = { stats, itinerary, sourceFeature, targetFeature, viaText };
+        this.routes = [{ id: 'primary', stats, itinerary, sourceFeature, targetFeature, viaText }];
+        this.selectedRouteIndex = 0;
+        this.collapsed = typeof isDesktopSidePanel === 'function' ? !isDesktopSidePanel() : false;
+
+        if (typeof document !== 'undefined' && document.body) {
+            document.body.classList.add('nav-active');
+        }
+        if (wasClosed) {
+            if (typeof syncSheetLayoutForViewport === 'function') syncSheetLayoutForViewport();
+            if (typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
+                try {
+                    window.history.pushState({ bmeNav: true }, '');
+                    this._historyPushed = true;
+                } catch (e) {}
+            }
+        }
+        this._hideDropdown();
+        this.render();
+    },
+
+    onRouteFailed(reason) {
+        this._buildingSwitchInProgress = false;
+        this.phase = 'error';
+        this.lastError = { reason };
+        this.collapsed = false;
+        if (typeof clearRouteDataOnly === 'function') {
+            clearRouteDataOnly({ keepPanel: true });
+        }
+        this.render();
+        this._renderErrorSheet(reason);
+    },
+
+    handleMapPick(feature) {
+        if (!this.isActive() || !feature) return false;
+        const p = feature.properties || {};
+        const isBuilding = Boolean(p._isBuilding || p._isCampusOverview || p.room === 'building' || p.building || feature._isBuilding);
+
+        if (this.activeField) {
+            if (isBuilding) {
+                if (typeof showToast === 'function') {
+                    showToast(typeof t === 'function' ? t('nav_panel.toast_pick_room') : 'Válassz egy termet vagy pontot az épületen belül');
+                }
+                return true;
+            }
+            if (p._isOutsideCampus) {
+                if (typeof showToast === 'function') {
+                    showToast(typeof t === 'function' ? t('toasts.pin_too_far_for_nav') : 'A kijelölt pont túl messze van a folyosóktól az útvonaltervezéshez.');
+                }
+                return true;
+            }
+            this.setEndpoint(this.activeField, feature);
+            return true;
+        }
+
+        if (this.phase === 'routed' || this.phase === 'peek' || this.phase === 'error' || this.phase === 'crossBuilding') {
+            const isEndpoint = [this.source, this.target].some(ep => ep && ep.feature && ep.feature.id === feature.id);
+            if (isEndpoint) return false;
+            if (isBuilding) return false;
+            this.enterPeek(feature);
+            return true;
+        }
+
+        if (this.phase === 'editing') {
+            const emptyField = !this.target ? 'target' : (!this.source ? 'source' : null);
+            if (emptyField && !isBuilding) {
+                if (p._isOutsideCampus) {
+                    if (typeof showToast === 'function') {
+                        showToast(typeof t === 'function' ? t('toasts.pin_too_far_for_nav') : 'A kijelölt pont túl messze van a folyosóktól az útvonaltervezéshez.');
+                    }
+                    return true;
+                }
+                this.setEndpoint(emptyField, feature);
+                return true;
+            }
+        }
+        return false;
+    },
+
+    _observeRouteAlternatives() {
+        if (this._routeAltObserver) {
+            try { this._routeAltObserver.disconnect(); } catch (e) {}
+            this._routeAltObserver = null;
+        }
+        if (typeof document === 'undefined') return;
+        const listEl = document.querySelector('#nav-itinerary .route-list');
+        if (!listEl) return;
+
+        const cards = listEl.querySelectorAll('.route-card');
+        if (!cards || cards.length <= 1) {
+            listEl.classList.remove('show-selection-bar');
+            return;
+        }
+
+        const isDesktop = typeof isDesktopSidePanel === 'function' ? isDesktopSidePanel() : false;
+        if (isDesktop) {
+            listEl.classList.add('show-selection-bar');
+            return;
+        }
+
+        listEl.classList.remove('show-selection-bar');
+        if (typeof IntersectionObserver === 'undefined') return;
+
+        const scrollRoot = document.getElementById('sheet-scroll-content');
+        const altCards = Array.from(listEl.querySelectorAll('.route-card:not(.is-selected)'));
+        if (altCards.length === 0) return;
+
+        const visibleSet = new Set();
+        this._routeAltObserver = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) visibleSet.add(entry.target);
+                else visibleSet.delete(entry.target);
+            });
+            listEl.classList.toggle('show-selection-bar', visibleSet.size > 0);
+        }, { root: scrollRoot || null, threshold: 0.15 });
+
+        altCards.forEach(c => this._routeAltObserver.observe(c));
+    },
+
+    selectRoute(index) {
+        if (!Array.isArray(this.routes) || index < 0 || index >= this.routes.length) return;
+        if (index === this.selectedRouteIndex) return;
+        this.selectedRouteIndex = index;
+        const r = this.routes[index];
+        this.lastRoute = r;
+        if (r && typeof updateSheetForNavigation === 'function') {
+            updateSheetForNavigation(r.targetFeature, r.stats, r.itinerary, r.sourceFeature, { silent: true, _fromSelectRoute: true });
+        }
+        this.render();
+    },
+
+    _updatePeekBar() {
+        if (typeof document === 'undefined') return;
+        const bar = document.getElementById('nav-peek-bar');
+        if (!bar) return;
+        if (this.phase !== 'peek') {
+            bar.hidden = true;
+            return;
+        }
+        const srcName = this.source ? this.source.name : '';
+        const dstName = this.target ? this.target.name : '';
+        const textEl = bar.querySelector('.nav-peek-bar-text');
+        const metaEl = bar.querySelector('.nav-peek-bar-meta');
+        if (textEl) {
+            textEl.textContent = (srcName && dstName)
+                ? `${srcName} → ${dstName}`
+                : (typeof t === 'function' ? t('nav_panel.back_to_route') : 'Vissza az útvonalhoz');
+        }
+        if (metaEl) {
+            metaEl.textContent = (this.lastRoute && this.lastRoute.stats)
+                ? (typeof t === 'function' ? t('nav.time_minutes', { time: this.lastRoute.stats.time }) : `${this.lastRoute.stats.time} perc`)
+                : '';
+        }
+        bar.hidden = false;
+    },
+
+    enterPeek(feature) {
+        this.phase = 'peek';
+        this.peekFeature = feature;
+        if (typeof openSheet === 'function') {
+            openSheet(feature, false, { _fromNavPeek: true });
+        }
+        const sheet = typeof document !== 'undefined' ? document.getElementById('bottom-sheet') : null;
+        if (sheet) sheet.classList.add('nav-peek');
+        this._updatePeekBar();
+        this.render();
+    },
+
+    exitPeek() {
+        const sheet = typeof document !== 'undefined' ? document.getElementById('bottom-sheet') : null;
+        if (sheet) sheet.classList.remove('nav-peek');
+        this.peekFeature = null;
+        this.phase = 'routed';
+        this._updatePeekBar();
+        const r = this.lastRoute;
+        if (r && typeof updateSheetForNavigation === 'function') {
+            updateSheetForNavigation(r.targetFeature, r.stats, r.itinerary, r.sourceFeature, { silent: true, _fromSelectRoute: true });
+        }
+        if (r && r.targetFeature && typeof drawSelectedHighlight === 'function') {
+            drawSelectedHighlight(r.targetFeature);
+        }
+        this.render();
+    },
+
+    handleBackButtonClick() {
+        if (!this.isActive()) return;
+        const isDesktop = typeof isDesktopSidePanel === 'function' ? isDesktopSidePanel() : false;
+        if (isDesktop) {
+            this.close({ restore: true });
+        } else {
+            this.handleBack();
+        }
+    },
+
+    handleBack() {
+        if (!this.isActive()) return false;
+        if (this._optionsOpen) {
+            this.closeOptions();
+            return true;
+        }
+        if (this.activeField && this.source && this.target) {
+            this.deactivateField();
+            return true;
+        }
+        if (this.phase === 'peek') {
+            this.exitPeek();
+            return true;
+        }
+        const isMobile = typeof isDesktopSidePanel === 'function' ? !isDesktopSidePanel() : false;
+        if (!this.collapsed && isMobile && this.phase === 'routed') {
+            this.collapse();
+            return true;
+        }
+        this.close({ fromPopstate: true });
+        return true;
+    },
+
+    render() {
+        if (typeof document === 'undefined') return;
+        const card = document.getElementById('nav-card');
+        if (!card) return;
+
+        if (!this.isActive()) {
+            card.hidden = true;
+            return;
+        }
+        card.hidden = false;
+
+        const isDesktop = typeof isDesktopSidePanel === 'function' ? isDesktopSidePanel() : false;
+        const showPill = !isDesktop && this.collapsed && (this.phase === 'routed' || this.phase === 'peek');
+
+        const expandedEl = card.querySelector('.nav-card-expanded');
+        const pillEl = card.querySelector('.nav-card-pill');
+        if (expandedEl) expandedEl.hidden = showPill;
+        if (pillEl) pillEl.hidden = !showPill;
+
+        // Fields
+        ['source', 'target'].forEach(field => {
+            const ep = this[field];
+            const inp = document.getElementById(`nav-input-${field}`);
+            const wrap = inp && inp.closest ? inp.closest('.nav-field') : null;
+            if (inp && document.activeElement !== inp) {
+                inp.value = ep ? ep.name : '';
+            }
+            if (inp) {
+                inp.setAttribute('aria-expanded', String(this.activeField === field));
+            }
+            if (wrap) {
+                wrap.classList.toggle('is-active', this.activeField === field);
+                wrap.classList.toggle('is-filled', Boolean(ep));
+                const iconEl = wrap.querySelector('.nav-field-icon');
+                if (iconEl) {
+                    iconEl.textContent = ep ? (ep.icon || 'location_on') : (field === 'source' ? 'trip_origin' : 'location_on');
+                }
+            }
+        });
+        this._updateClearButtons();
+
+        // Pill summary
+        if (pillEl) {
+            const srcIcon = pillEl.querySelector('.pill-src-icon');
+            const srcText = pillEl.querySelector('.pill-src-text');
+            const dstIcon = pillEl.querySelector('.pill-dst-icon');
+            const dstText = pillEl.querySelector('.pill-dst-text');
+            if (srcIcon) srcIcon.textContent = this.source ? (this.source.icon || 'door_front') : 'trip_origin';
+            if (srcText) srcText.textContent = this.source ? this.source.name : '';
+            if (dstIcon) dstIcon.textContent = this.target ? (this.target.icon || 'location_on') : 'location_on';
+            if (dstText) dstText.textContent = this.target ? this.target.name : '';
+        }
+
+        // Pick hint
+        const hintEl = document.getElementById('nav-pick-hint');
+        if (hintEl) {
+            hintEl.hidden = !this.pickHintVisible || !this.activeField;
+            const hintText = hintEl.querySelector('.nav-pick-hint-text');
+            if (hintText && this.activeField) {
+                const key = this.activeField === 'source' ? 'nav_panel.pick_hint_source' : 'nav_panel.pick_hint_target';
+                hintText.textContent = typeof t === 'function' ? t(key) : 'Bökj a térképre';
+            }
+        }
+
+        this.renderOptionsButton();
+    },
+
+    renderOptionsButton() {
+        if (typeof document === 'undefined') return;
+        const mode = (typeof APP_SETTINGS !== 'undefined' && APP_SETTINGS.elevatorMode) ? APP_SETTINGS.elevatorMode : 'balanced';
+        const opt = NAV_MODE_OPTIONS.find(o => o.id === mode) || NAV_MODE_OPTIONS[0];
+        const isCustom = mode !== 'balanced';
+        document.querySelectorAll('#nav-card .nav-options-btn').forEach(btn => {
+            btn.classList.toggle('is-custom', isCustom);
+            btn.setAttribute('aria-expanded', String(this._optionsOpen));
+            const span = btn.querySelector('.material-symbols-outlined');
+            if (span) span.textContent = isCustom ? opt.icon : 'tune';
+        });
+    },
+
+    _updateClearButtons() {
+        if (typeof document === 'undefined') return;
+        ['source', 'target'].forEach(field => {
+            const inp = document.getElementById(`nav-input-${field}`);
+            const wrap = inp && inp.closest ? inp.closest('.nav-field') : null;
+            const btn = wrap ? wrap.querySelector('.nav-field-clear') : null;
+            if (btn && inp) {
+                btn.hidden = !(inp.value && inp.value.length > 0);
+            }
+        });
+    },
+
+    _hideDropdown() {
+        const res = typeof document !== 'undefined' ? document.getElementById('nav-results') : null;
+        if (res) res.hidden = true;
+        this._resultsIndex = -1;
+    },
+
+    _renderDropdown(rawTerm) {
+        if (typeof document === 'undefined') return;
+        const res = document.getElementById('nav-results');
+        if (!res || !this.activeField) return;
+        res.innerHTML = '';
+        this._resultsIndex = -1;
+
+        const term = String(rawTerm || '').trim();
+        const otherField = this.activeField === 'source' ? 'target' : 'source';
+        const otherEp = this[otherField];
+
+        if (!term) {
+            // 1. Főbejárat
+            const mainEp = makeMainEntranceEndpoint(currentBuildingKey);
+            const isMainUsed = Boolean(otherEp && otherEp.kind === 'main_entrance');
+            const mainRow = document.createElement('div');
+            mainRow.className = `result-item nav-quick${isMainUsed ? ' is-disabled' : ''}`;
+            mainRow.setAttribute('role', 'option');
+            mainRow.innerHTML = `<span class="material-symbols-outlined">${mainEp.icon}</span><span>${escapeHTML(mainEp.name)}</span>`;
+            if (!isMainUsed) {
+                mainRow.onclick = () => this.setEndpoint(this.activeField, mainEp);
+            }
+            res.appendChild(mainRow);
+
+            // 2. Választás a térképen
+            const pickRow = document.createElement('div');
+            pickRow.className = 'result-item nav-quick';
+            pickRow.setAttribute('role', 'option');
+            const pickLabel = typeof t === 'function' ? t('nav_panel.pick_on_map') : 'Választás a térképen';
+            pickRow.innerHTML = `<span class="material-symbols-outlined">touch_app</span><span>${escapeHTML(pickLabel)}</span>`;
+            pickRow.onclick = () => {
+                this._hideDropdown();
+                this.pickHintVisible = true;
+                const inp = document.getElementById(`nav-input-${this.activeField}`);
+                if (inp && typeof inp.blur === 'function') inp.blur();
+                this.render();
+            };
+            res.appendChild(pickRow);
+
+            // 3. Kedvencek (max 5)
+            if (typeof userFavorites !== 'undefined' && Array.isArray(userFavorites) && userFavorites.length > 0) {
+                const favLabel = document.createElement('div');
+                favLabel.className = 'result-item nav-section-label';
+                favLabel.textContent = typeof t === 'function' ? t('nav_panel.favorites') : 'Kedvencek';
+                res.appendChild(favLabel);
+
+                userFavorites.slice(0, 5).forEach(fav => {
+                    const row = document.createElement('div');
+                    row.className = 'result-item nav-quick';
+                    row.setAttribute('role', 'option');
+                    const favName = fav.name || fav.ref || 'Kedvenc';
+                    const favSub = fav.building ? ` (${fav.building})` : '';
+                    row.innerHTML = `<span class="material-symbols-outlined">star</span><span>${escapeHTML(favName)}${escapeHTML(favSub)}</span>`;
+                    row.onclick = () => this._pickFavorite(fav);
+                    res.appendChild(row);
+                });
+            }
+
+            // 4. Mobil hint, ha nincs fókuszban az input
+            const isMobile = typeof isDesktopSidePanel === 'function' ? !isDesktopSidePanel() : false;
+            const activeInp = document.getElementById(`nav-input-${this.activeField}`);
+            if (isMobile && document.activeElement !== activeInp) {
+                const hintRow = document.createElement('div');
+                hintRow.className = 'result-item nav-hint';
+                const hintMsg = typeof t === 'function' ? t('nav_panel.hint_search_or_tap') : 'Keress, vagy bökj a térképre';
+                hintRow.innerHTML = `<span class="material-symbols-outlined" style="font-size:16px;">info</span><span>${escapeHTML(hintMsg)}</span>`;
+                res.appendChild(hintRow);
+            }
+
+            res.hidden = false;
+            return;
+        }
+
+        // Gépeléses keresés
+        let hasAny = false;
+        const coordMatch = typeof parseCoordinateInput === 'function' ? parseCoordinateInput(term) : null;
+        if (coordMatch) {
+            const div = document.createElement('div');
+            div.className = 'result-item coord-result-item';
+            div.setAttribute('role', 'option');
+            const titleText = typeof t === 'function' ? t('search.coord_result_title', { coords: coordMatch.formatted }) : `Koordináta: ${coordMatch.formatted}`;
+            div.innerHTML = `<span class="material-symbols-outlined coord-icon">my_location</span><span>${escapeHTML(titleText)}</span>`;
+            div.onclick = () => {
+                let targetBKey = currentBuildingKey;
+                if (typeof findCampusBuildingAt === 'function') {
+                    const b = findCampusBuildingAt(coordMatch.lon, coordMatch.lat, false);
+                    if (b && b.properties) {
+                        targetBKey = (b.properties.key || b.properties.code || b.properties.ref || currentBuildingKey).toUpperCase();
+                    }
+                }
+                const pinFeat = typeof createCustomPinFeature === 'function'
+                    ? createCustomPinFeature(coordMatch.lon, coordMatch.lat, targetBKey, currentLevel, null)
+                    : null;
+                if (pinFeat) {
+                    if (typeof dropCustomPinMarker === 'function') dropCustomPinMarker(pinFeat);
+                    this.setEndpoint(this.activeField, pinFeat);
+                }
+            };
+            res.appendChild(div);
+            hasAny = true;
+        }
+
+        const hits = typeof collectSearchHits === 'function' ? collectSearchHits(term) : [];
+        hits.slice(0, 7).forEach(hit => {
+            const row = typeof buildSearchResultRow === 'function' ? buildSearchResultRow(hit) : null;
+            if (!row) return;
+            row.setAttribute('role', 'option');
+            row.onclick = () => this._pickSearchHit(hit);
+            res.appendChild(row);
+            hasAny = true;
+        });
+
+        res.hidden = !hasAny;
+    },
+
+    _pickSearchHit(hit) {
+        if (!hit) return;
+        if (hit._isBuilding) {
+            if (typeof showToast === 'function') {
+                showToast(typeof t === 'function' ? t('nav_panel.toast_pick_room') : 'Válassz egy termet vagy pontot az épületen belül');
+            }
+            return;
+        }
+        const ep = hit._isLocal ? toNavEndpoint(hit) : makeRemoteEndpoint(hit);
+        this.setEndpoint(this.activeField, ep);
+    },
+
+    _pickFavorite(fav) {
+        if (!fav) return;
+        const favB = String(fav.building || currentBuildingKey || '').toUpperCase();
+        const curB = String(currentBuildingKey || '').toUpperCase();
+        if (favB === curB && typeof geoJsonData !== 'undefined' && geoJsonData && Array.isArray(geoJsonData.features)) {
+            const match = geoJsonData.features.find(f => {
+                const origId = f._originalId || (f.properties && (f.properties.osm_id || f.properties.id));
+                return (fav.id && (String(origId) === String(fav.id) || String(f.id) === String(fav.id)))
+                    || (fav.ref && f.properties && f.properties.ref === fav.ref);
+            });
+            if (match) {
+                this.setEndpoint(this.activeField, match);
+                return;
+            }
+        }
+        const remoteHit = {
+            id: fav.id || fav.ref,
+            _buildingKey: favB,
+            properties: { name: fav.name, ref: fav.ref, level: fav.level }
+        };
+        this.setEndpoint(this.activeField, makeRemoteEndpoint(remoteHit));
+    },
+
+    _moveDropdownSelection(delta) {
+        const res = typeof document !== 'undefined' ? document.getElementById('nav-results') : null;
+        if (!res || res.hidden) return;
+        const items = Array.from(res.querySelectorAll('.result-item')).filter(el => typeof el.onclick === 'function' && !el.classList.contains('is-disabled'));
+        if (items.length === 0) return;
+        this._resultsIndex = (this._resultsIndex + delta + items.length) % items.length;
+        items.forEach((el, idx) => el.classList.toggle('selected', idx === this._resultsIndex));
+    },
+
+    _selectHighlightedDropdownItem() {
+        const res = typeof document !== 'undefined' ? document.getElementById('nav-results') : null;
+        if (!res || res.hidden) return;
+        const items = Array.from(res.querySelectorAll('.result-item')).filter(el => typeof el.onclick === 'function' && !el.classList.contains('is-disabled'));
+        if (items.length === 0) return;
+        const idx = this._resultsIndex >= 0 ? this._resultsIndex : 0;
+        if (items[idx] && typeof items[idx].onclick === 'function') {
+            items[idx].onclick();
+        }
+    },
+
+    _renderOptionsMenu() {
+        if (typeof document === 'undefined') return;
+        const menu = document.getElementById('nav-options-menu');
+        if (!menu) return;
+        const currentMode = (typeof APP_SETTINGS !== 'undefined' && APP_SETTINGS.elevatorMode) ? APP_SETTINGS.elevatorMode : 'balanced';
+        menu.innerHTML = '';
+        NAV_MODE_OPTIONS.forEach(opt => {
+            const row = document.createElement('div');
+            const isSel = opt.id === currentMode;
+            row.className = `nav-option-row${isSel ? ' selected' : ''}`;
+            row.setAttribute('role', 'menuitemradio');
+            row.setAttribute('aria-checked', String(isSel));
+            const titleText = typeof t === 'function' ? t(opt.titleKey) : opt.id;
+            const subText = typeof t === 'function' ? t(opt.subKey) : '';
+            row.innerHTML = `
+                <span class="material-symbols-outlined">${opt.icon}</span>
+                <div class="nav-option-text">
+                    <div class="nav-option-title">${escapeHTML(titleText)}</div>
+                    <div class="nav-option-sub">${escapeHTML(subText)}</div>
+                </div>
+                <span class="material-symbols-outlined">${isSel ? 'radio_button_checked' : 'radio_button_unchecked'}</span>
+            `;
+            row.onclick = () => {
+                if (typeof setElevatorMode === 'function') setElevatorMode(opt.id);
+                this.closeOptions();
+            };
+            menu.appendChild(row);
+        });
+        menu.hidden = false;
+    },
+
+    _prepareNavSheet(titleHtml, subHtml, bodyHtml) {
+        if (typeof document === 'undefined') return;
+        const sheet = document.getElementById('bottom-sheet');
+        const header = document.querySelector('.sheet-header');
+        const title = document.getElementById('sheet-title');
+        const sub = document.getElementById('sheet-sub');
+        const content = document.getElementById('sheet-scroll-content');
+        const roomData = document.getElementById('room-data-container');
+        const galleryContainer = document.getElementById('gallery-container');
+        const footer = document.querySelector('.sheet-footer');
+
+        if (header) header.classList.add('nav-mode');
+        if (title) title.innerHTML = titleHtml;
+        if (sub) sub.innerHTML = subHtml;
+        if (roomData) roomData.style.display = 'none';
+        if (galleryContainer) galleryContainer.style.display = 'none';
+        if (footer) footer.style.display = 'none';
+
+        let itineraryDiv = document.getElementById('nav-itinerary');
+        if (!itineraryDiv && content) {
+            itineraryDiv = document.createElement('div');
+            itineraryDiv.id = 'nav-itinerary';
+            content.appendChild(itineraryDiv);
+        }
+        if (itineraryDiv) {
+            itineraryDiv.style.display = 'block';
+            itineraryDiv.innerHTML = bodyHtml;
+        }
+        if (sheet) {
+            sheet.classList.add('open');
+            if (typeof collapseToPeek === 'function') collapseToPeek();
+        }
+    },
+
+    _renderEmptyEditingSheet() {
+        const key = !this.target ? 'nav_panel.empty_target' : 'nav_panel.empty_source';
+        const msg = typeof t === 'function' ? t(key) : 'Válaszd ki az úti célt';
+        const titleText = typeof t === 'function' ? t('nav_panel.title') : 'Útvonaltervezés';
+        this._prepareNavSheet(
+            `<div style="font-size:20px; font-weight:700; color:var(--text-main);">${escapeHTML(titleText)}</div>`,
+            '',
+            `<div class="nav-empty-state"><span class="material-symbols-outlined">directions</span><span>${escapeHTML(msg)}</span></div>`
+        );
+    },
+
+    _renderErrorSheet(reason) {
+        const mapKey = {
+            no_route: 'nav_panel.err_no_route',
+            no_start: 'nav_panel.err_no_start',
+            no_target: 'nav_panel.err_no_target',
+            same_endpoint: 'nav_panel.err_same',
+            too_far: 'nav_panel.err_too_far'
+        };
+        const msg = typeof t === 'function' ? t(mapKey[reason] || 'nav_panel.err_no_route') : 'Nem található útvonal a két pont között.';
+        const titleText = typeof t === 'function' ? t('nav_panel.title') : 'Útvonaltervezés';
+        this._prepareNavSheet(
+            `<div style="font-size:20px; font-weight:700; color:var(--text-main);">${escapeHTML(titleText)}</div>`,
+            '',
+            `<div class="nav-info-card"><span class="material-symbols-outlined">error_outline</span><div>${escapeHTML(msg)}</div></div>`
+        );
+    },
+
+    _renderCrossBuildingSheet(source, target) {
+        const sB = source ? source.buildingKey : currentBuildingKey;
+        const tB = target ? target.buildingKey : currentBuildingKey;
+        const sName = typeof getBuildingName === 'function' ? getBuildingName(sB) : `${sB} épület`;
+        const tName = typeof getBuildingName === 'function' ? getBuildingName(tB) : `${tB} épület`;
+        const titleText = typeof t === 'function' ? t('nav_panel.cross_title') : 'Épületek közötti útvonal';
+        const bodyText = typeof t === 'function' ? t('nav_panel.cross_body') : 'Az épületek közötti navigáció hamarosan érkezik. Addig ezek közül választhatsz:';
+        const btnEntrance = typeof t === 'function' ? t('nav_panel.cross_nav_from_entrance', { building: tName }) : `Navigáció a(z) ${tName} főbejáratától`;
+        const btnShow = typeof t === 'function' ? t('nav_panel.cross_show_target') : 'Csak a cél mutatása';
+
+        const html = `
+            <div class="nav-info-card">
+                <span class="material-symbols-outlined">construction</span>
+                <div>${escapeHTML(bodyText)}</div>
+            </div>
+            <div class="nav-info-actions">
+                <button class="btn-action btn-nav-to" type="button" onclick="NavPanel.crossNavFromEntrance()">
+                    <span class="material-symbols-outlined">directions</span> <span>${escapeHTML(btnEntrance)}</span>
+                </button>
+                <button class="btn-action btn-nav-from" type="button" onclick="NavPanel.crossShowTargetOnly()">
+                    <span class="material-symbols-outlined">location_on</span> <span>${escapeHTML(btnShow)}</span>
+                </button>
+            </div>
+        `;
+        this._prepareNavSheet(
+            `<div style="font-size:20px; font-weight:700; color:var(--text-main);">${escapeHTML(titleText)}</div>`,
+            `<div style="font-size:13px; color:var(--text-sub);">${escapeHTML(sName)} &rarr; ${escapeHTML(tName)}</div>`,
+            html
+        );
+    },
+
+    crossNavFromEntrance() {
+        if (!this.target) return;
+        const target = this.target;
+        const curB = String(currentBuildingKey || '').toUpperCase();
+        this.source = makeMainEntranceEndpoint(target.buildingKey);
+        if (target.kind === 'remote' && target.remote && target.buildingKey !== curB) {
+            this._buildingSwitchInProgress = true;
+            if (typeof changeBuilding === 'function') {
+                changeBuilding(target.buildingKey, target.remote.autoTerm, target.remote.hitId, false, true);
+            }
+            this._buildingSwitchInProgress = false;
+        } else {
+            this.recompute();
+        }
+    },
+
+    crossShowTargetOnly() {
+        const target = this.target;
+        this.close({ restore: false });
+        if (!target) return;
+        if (target.kind === 'remote' && target.remote && typeof changeBuilding === 'function') {
+            changeBuilding(target.buildingKey, target.remote.autoTerm, target.remote.hitId);
+        } else if (target.feature && typeof openSheet === 'function') {
+            openSheet(target.feature);
+        }
+    }
+};
+
+if (typeof window !== 'undefined') {
+    window.NavPanel = NavPanel;
 }
 
 /**
@@ -10069,8 +11413,15 @@ function findNearestPOI(typeKey) {
     const bestTarget = targets.sort((a,b) => a._score - b._score)[0];
 
     if (bestTarget) {
-        pendingNavSource = selectedFeature; 
-        startNavigation(bestTarget, selectedFeature); 
+        if (typeof NavPanel !== 'undefined' && !(typeof IS_EMBED_MODE !== 'undefined' && IS_EMBED_MODE)) {
+            NavPanel.open({
+                source: toNavEndpoint(selectedFeature),
+                target: toNavEndpoint(bestTarget),
+                restoreFeature: selectedFeature
+            });
+        } else {
+            startNavigation(bestTarget, selectedFeature);
+        }
     } else {
         alert(typeof t === 'function' ? t('alerts.search_error') : "Hiba a keresés során.");
     }
@@ -10084,22 +11435,30 @@ function findNearestPOI(typeKey) {
  *
  * @param {Object|null} [targetFeature=null] - A célállomást reprezentáló GeoJSON elem. Ha null, az aktuálisan kiválasztott elemet használja.
  * @param {Object|null} [fromFeature=null] - A kiindulópontot reprezentáló GeoJSON elem. Ha null, a főbejárat lesz a kezdőpont.
+ * @param {Object} [opts={}] - Opcionális beállítások (pl. { origin: 'navpanel' }).
  */
-function startNavigation(targetFeature = null, fromFeature = null) {
+function startNavigation(targetFeature = null, fromFeature = null, opts = {}) {
+    const useNavPanelErrors = Boolean(
+        !(typeof IS_EMBED_MODE !== 'undefined' && IS_EMBED_MODE) &&
+        typeof NavPanel !== 'undefined' &&
+        (NavPanel.isActive() || (opts && opts.origin === 'navpanel'))
+    );
     // A célpont meghatározása (prioritás: paraméter > globális kiválasztás)
     const target = targetFeature || selectedFeature;
     if (!target) return;
 
     if ((target.properties && target.properties._isOutsideCampus) || (fromFeature && fromFeature.properties && fromFeature.properties._isOutsideCampus)) {
-        showToast(typeof t === 'function' ? t('toasts.pin_too_far_for_nav') : "A kijelölt pont túl messze van a folyosóktól az útvonaltervezéshez.");
+        if (useNavPanelErrors) {
+            NavPanel.onRouteFailed('too_far');
+        } else {
+            showToast(typeof t === 'function' ? t('toasts.pin_too_far_for_nav') : "A kijelölt pont túl messze van a folyosóktól az útvonaltervezéshez.");
+        }
         return;
     }
 
     setNavigationTarget(target);
     if (fromFeature) {
         setNavigationSource(fromFeature);
-    } else {
-        pendingNavSource = null;
     }
 
     // Okos átirányítás a terem hozzáférési iránya (access: 'bridge' | 'k' | 'both') alapján:
@@ -10109,18 +11468,18 @@ function startNavigation(targetFeature = null, fromFeature = null) {
         const targetId = target._originalId || (target.properties && (target.properties.id || target.properties.osm_id)) || (typeof target.id === 'string' ? target.id : null);
         if (roomAccess === 'bridge' && currentBuildingKey === 'K') {
             // Csak a hídon (KT) keresztül érhető el -> átváltunk a Könyvtár nézetre, és ott indítunk navigációt a célteremre
-            changeBuilding('KT', null, targetId, false, true);
+            if (typeof NavPanel !== 'undefined') NavPanel._buildingSwitchInProgress = true;
+            changeBuilding('KT', null, targetId, true, true);
             return;
         }
         if (roomAccess === 'k' && currentBuildingKey === 'KT') {
             // Csak a K épület felől érhető el (pl. KF53) -> átváltunk a K épület nézetre, és ott indítunk navigációt a célteremre
-            changeBuilding('K', null, targetId, false, true);
+            if (typeof NavPanel !== 'undefined') NavPanel._buildingSwitchInProgress = true;
+            changeBuilding('K', null, targetId, true, true);
             return;
         }
         // Ha roomAccess === 'both' vagy már a megfelelő épületben van a felhasználó, helyi útvonalat tervezünk átirányítás nélkül!
     }
-
-    console.clear();
     
     // A navigációs gráf frissítése az útvonaltervezés előtt (pl. beállítások változása miatt)
     buildRoutingGraph(); 
@@ -10176,7 +11535,11 @@ function startNavigation(targetFeature = null, fromFeature = null) {
     } else {
         // B) FŐBEJÁRAT HASZNÁLATA
         if (!mainEntranceNode) { 
-            alert(typeof t === 'function' ? t('alerts.no_entrance') : "Nincs bejárat definiálva!"); 
+            if (useNavPanelErrors) {
+                NavPanel.onRouteFailed('no_start');
+            } else {
+                alert(typeof t === 'function' ? t('alerts.no_entrance') : "Nincs bejárat definiálva!"); 
+            }
             return; 
         }
         // A főbejárat csomópontjának beillesztése a hálózatba
@@ -10189,7 +11552,9 @@ function startNavigation(targetFeature = null, fromFeature = null) {
     }
 
     if (startNodes.length === 0) { 
-        if (fromFeature && fromFeature._isCustomPin) {
+        if (useNavPanelErrors) {
+            NavPanel.onRouteFailed((fromFeature && fromFeature._isCustomPin) ? 'too_far' : 'no_start');
+        } else if (fromFeature && fromFeature._isCustomPin) {
             showToast(typeof t === 'function' ? t('toasts.pin_too_far_for_nav') : "A kijelölt pont túl messze van a folyosóktól az útvonaltervezéshez.");
         } else {
             alert(typeof t === 'function' ? t('alerts.no_start_point') : "Nem található start útvonalpont!"); 
@@ -10254,7 +11619,9 @@ function startNavigation(targetFeature = null, fromFeature = null) {
     }
 
     if (endNodes.length === 0) { 
-        if (target && target._isCustomPin) {
+        if (useNavPanelErrors) {
+            NavPanel.onRouteFailed((target && target._isCustomPin) ? 'too_far' : 'no_target');
+        } else if (target && target._isCustomPin) {
             showToast(typeof t === 'function' ? t('toasts.pin_too_far_for_nav') : "A kijelölt pont túl messze van a folyosóktól az útvonaltervezéshez.");
         } else {
             alert(typeof t === 'function' ? t('alerts.no_target_point') : "Nem található cél útvonalpont!"); 
@@ -10291,7 +11658,11 @@ function startNavigation(targetFeature = null, fromFeature = null) {
 
     // Megszakítás, ha a teljes gráfban nem található összefüggő útvonal
     if (!bestPath) { 
-        alert(typeof t === 'function' ? t('alerts.no_route') : "Nincs útvonal!"); 
+        if (useNavPanelErrors) {
+            NavPanel.onRouteFailed('no_route');
+        } else {
+            alert(typeof t === 'function' ? t('alerts.no_route') : "Nincs útvonal!"); 
+        }
         return; 
     }
 
@@ -10301,9 +11672,7 @@ function startNavigation(targetFeature = null, fromFeature = null) {
         activeNavTarget = target; 
 
         // --- KIINDULÁSI PONT (activeNavSource) VIZUÁLIS KEZELÉSE ---
-        if (pendingNavSource) {
-            activeNavSource = pendingNavSource;
-        } else if (fromFeature) {
+        if (fromFeature) {
             activeNavSource = fromFeature;
         } else {
             // Ha a navigáció a Főbejárattól indult, létrehozunk egy virtuális GeoJSON elemet a megjelenítéshez
@@ -11782,6 +13151,28 @@ function _getSnapPoints() {
  * a belső görgetési pozíciót az alaphelyzetbe, hogy a következő megnyitáskor 
  * a tartalom ismét a tetejétől legyen olvasható.
  */
+function expandToNavHeight() {
+    if (isDesktopSidePanel()) {
+        sheet.style.height = '';
+        sheet.classList.add('open');
+        const scrollContent = document.getElementById('sheet-scroll-content');
+        if (scrollContent) scrollContent.scrollTop = 0;
+        return;
+    }
+
+    const autoH = typeof getAutoHeight === 'function' ? getAutoHeight() : 280;
+    const maxNavH = Math.round(window.innerHeight * 0.42);
+    const targetH = Math.min(Math.max(autoH, 220), maxNavH);
+
+    sheet.style.transition = 'height 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)';
+    sheet.style.height = `${targetH}px`;
+    sheet.classList.remove('sheet-full');
+    _sheetState = 'auto';
+
+    const scrollContent = document.getElementById('sheet-scroll-content');
+    if (scrollContent) scrollContent.scrollTop = 0;
+}
+
 function collapseToPeek() {
     if (isDesktopSidePanel()) {
         sheet.style.height = '';
@@ -12136,9 +13527,27 @@ document.addEventListener('click', (e) => {
     }
 });
 
+// Hardveres vissza gomb (popstate) kezelése nav módban (#6)
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('popstate', () => {
+        if (typeof NavPanel !== 'undefined' && NavPanel.isActive()) {
+            const handled = NavPanel.handleBack();
+            if (handled && NavPanel.isActive() && window.history && typeof window.history.pushState === 'function') {
+                try {
+                    window.history.pushState({ bmeNav: true }, '');
+                } catch (e) {}
+            }
+        }
+    });
+}
+
 // Escape billentyű leütésére a nyitott modális ablakok és értesítő sáv bezárása
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+        if (typeof NavPanel !== 'undefined' && NavPanel.isActive() && NavPanel.handleBack()) {
+            e.preventDefault();
+            return;
+        }
         const pill = document.getElementById('announcement-pill');
         if (pill && pill.classList.contains('visible') && typeof dismissAnnouncementPill === 'function') {
             dismissAnnouncementPill();
@@ -12735,8 +14144,15 @@ async function processUrlParams() {
                     document.getElementById('sheet-sub').innerText = `${lvlPrefix}: ${displayLevelString} | ${typeName}`;
                 }
 
-                // A navigációs motor elindítása a paraméterekből kinyert pontokkal
-                startNavigation(endFeature, startFeature);
+                // A navigációs motor / NavPanel elindítása a paraméterekből kinyert pontokkal
+                if (typeof NavPanel !== 'undefined' && !IS_EMBED_MODE) {
+                    NavPanel.open({
+                        source: startFeature ? toNavEndpoint(startFeature) : makeMainEntranceEndpoint(currentBuildingKey),
+                        target: toNavEndpoint(endFeature)
+                    });
+                } else {
+                    startNavigation(endFeature, startFeature);
+                }
             }
         }
         
@@ -12744,7 +14160,7 @@ async function processUrlParams() {
         // A megosztási paraméter eltávolítása a böngésző címsorából a History API segítségével.
         // Ez megakadályozza az állapot ismételt feldolgozását egy esetleges oldalfrissítés során.
         if (!IS_EMBED_MODE) {
-            window.history.replaceState({}, document.title, window.location.pathname);
+            window.history.replaceState(window.history.state || {}, document.title, window.location.pathname);
         }
 
     } catch (e) {
