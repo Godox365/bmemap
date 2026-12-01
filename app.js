@@ -7631,26 +7631,12 @@ function openSheet(feature, skipFly = false, options = {}) {
         dataContainer.style.display = 'none';
     }
 
-    // --- 5. MAGASSÁG-SZABÁLYOZÁS (AUTO-HEIGHT) ---
-    // Azonnal kiszámítjuk a végleges célmagasságot a betöltött tartalom alapján (késleltetés nélkül)
-    const autoH = getAutoHeight();
-    const isMobile = !isDesktopSidePanel();
-    const bKeyForIndoor = (p._buildingKey || p.code || p.ref || p.key || (typeof feature.id === 'string' && feature.id.replace(/^campus_/, '')) || '').toUpperCase();
-    const buildingHasIndoor = isBuildingFeat && (
-        p.hasIndoor === true ||
-        p.hasIndoor === 'true' ||
-        p.indoor === 'yes' ||
-        Boolean(bKeyForIndoor && BUILDINGS[bKeyForIndoor])
-    );
-
-    let targetHeight;
-    if (isMobile && buildingHasIndoor) {
-        // Telefonon a beltéri térképpel rendelkező épületek csak 'peek' (betekintő) állapotban nyílnak meg,
-        // hogy a frissen betöltött belső alaprajz (szintek, termek, folyosók) azonnal látható és használható legyen.
-        targetHeight = getPeekHeight();
-    } else {
-        targetHeight = (roomData || hasPoiData || hasNote || hasImages || hasIllustration || isCustomPin) ? autoH : (getPeekHeight() + 20);
-    }
+    // --- 5. MAGASSÁG-SZABÁLYOZÁS (SMART AUTO-HEIGHT) ---
+    // Minden elem (beleértve a beltéri térképes épületeket is) a tartalomhoz igazított
+    // automatikus magasságra (max 48% viewport) nyílik meg alapértelmezetten.
+    const snaps = typeof _getSnapPoints === 'function' ? _getSnapPoints() : null;
+    const targetState = (snaps && snaps.hasAuto) ? 'auto' : 'peek';
+    const targetHeight = snaps ? snaps[targetState] : getAutoHeight();
 
     // Az információs panel (Sheet) végleges magasságának és nyitott állapotának azonnali beállítása
     const sheet = document.getElementById('bottom-sheet');
@@ -7679,7 +7665,7 @@ function openSheet(feature, skipFly = false, options = {}) {
     } else {
         sheet.style.height = `${targetHeight}px`;
         // Állapot nyilvántartás frissítése
-        _sheetState = (isMobile && buildingHasIndoor) ? 'peek' : ((targetHeight >= autoH - 5) ? 'auto' : 'peek');
+        _sheetState = targetState;
     }
     sheet.classList.add('open');
     sheet.classList.remove('sheet-full');
@@ -11628,8 +11614,7 @@ function toggleNearbyMenu() {
         // Visszaanimáljuk az eredeti magasságra mobilon
         if (!isDesktopSidePanel()) {
             _sheetState = 'auto';
-            document.getElementById('bottom-sheet').classList.remove('sheet-full');
-            setTimeout(() => { document.getElementById('bottom-sheet').style.height = `${getAutoHeight()}px`; }, 50);
+            syncSheetHeight({ animate: true });
         }
         return;
     }
@@ -11677,8 +11662,7 @@ function toggleNearbyMenu() {
     // A sheet magasságának újrakalkulálása a POI rács méretéhez mobilon
     if (!isDesktopSidePanel()) {
         _sheetState = 'auto';
-        document.getElementById('bottom-sheet').classList.remove('sheet-full');
-        setTimeout(() => { document.getElementById('bottom-sheet').style.height = `${getAutoHeight()}px`; }, 50);
+        syncSheetHeight({ animate: true });
     }
 }
 
@@ -14708,43 +14692,129 @@ function getScrollContentHeight() {
     return content.scrollHeight || 0;
 }
 
+const SHEET_AUTO_MAX_RATIO = 0.48;
+
 /**
- * Kiszámítja a panel automatikus (optimális) magasságát a belső tartalom kiterjedése alapján.
- * A függvény biztosítja, hogy a panel alapértelmezetten ne takarja ki a képernyőt teljesen,
- * és egy meghatározott aránynál (60%) megálljon.
- *
- * @returns {number} Az ideális magasság pixelben kifejezve.
+ * Kiszámítja a panel természetes (teljes) magasságát a fix elemek és a belső tartalom alapján.
+ * @returns {number} A teljes tartalomhoz szükséges magasság pixelben.
  */
-function getAutoHeight() {
+function getNaturalSheetHeight() {
     const contentH = getScrollContentHeight();
     const peekH = getPeekHeight();
-    
-    // A teljes szükséges magasság: a fix elemek (peek) és a valós belső tartalom összege
-    const total = peekH + contentH + 15;
-    
-    // A visszaadott érték maximalizálása az elérhető ablakmagasság 60%-ában
-    return Math.min(total, window.innerHeight * 0.6);
+    if (contentH <= 0) return peekH;
+    return Math.ceil(peekH + contentH + 15);
 }
 
 /**
- * Kiszámítja a teljes képernyős állapot magasságát.
- * @returns {number} A teljes viewport magasság pixelben.
+ * Kiszámítja a panel automatikus (alapértelmezett) magasságát a belső tartalom alapján.
+ * A függvény biztosítja, hogy a panel alapértelmezetten ne takarja ki a képernyő felét sem
+ * (max. 48% viewport), így a térkép nagy része látható marad.
+ *
+ * @returns {number} Az ideális alapértelmezett magasság pixelben.
+ */
+function getAutoHeight() {
+    const peekH = getPeekHeight();
+    const naturalH = getNaturalSheetHeight();
+    const autoCap = Math.round(window.innerHeight * SHEET_AUTO_MAX_RATIO);
+    return Math.max(peekH, Math.min(naturalH, autoCap));
+}
+
+/**
+ * Kiszámítja a panel tartalom-alapú maximális (full) magasságát.
+ * Soha nem nyúlik a tartalom valós magassága fölé (nincs felesleges üres tér),
+ * és legfeljebb a teljes viewport magasságig (100%) engedi felhúzni.
+ * @returns {number} A maximális magasság pixelben.
  */
 function getFullHeight() {
-    return window.innerHeight;
+    const peekH = getPeekHeight();
+    const naturalH = getNaturalSheetHeight();
+    return Math.max(peekH, Math.min(naturalH, window.innerHeight));
 }
 
 /**
- * Visszaadja az elérhető snap pontok magasságait egy objektumban.
- * @returns {{peek: number, auto: number, full: number}}
+ * Visszaadja az elérhető snap pontok magasságait és dinamikus állapotjelzőit.
+ * @returns {{peek: number, auto: number, full: number, natural: number, hasAuto: boolean, hasFull: boolean, needsScroll: boolean}}
  */
 function _getSnapPoints() {
+    const peek = getPeekHeight();
+    const natural = getNaturalSheetHeight();
+    const auto = getAutoHeight();
+    const full = getFullHeight();
     return {
-        peek: getPeekHeight(),
-        auto: getAutoHeight(),
-        full: getFullHeight()
+        peek,
+        auto,
+        full,
+        natural,
+        hasAuto: auto > peek + 10,
+        hasFull: full > auto + 15,
+        needsScroll: natural > window.innerHeight
     };
 }
+
+/**
+ * Szinkronizálja a nyitott mobil bottom sheet magasságát az aktuális tartalommal
+ * (pl. betöltődő képek, dinamikus tartalom vagy képernyőforgatás után).
+ * @param {{animate?: boolean}} [options]
+ */
+function syncSheetHeight({ animate = true } = {}) {
+    if (isDesktopSidePanel() || !sheet || !sheet.classList.contains('open') || _isDraggingSheet) return;
+
+    const snaps = _getSnapPoints();
+    let targetState = _sheetState;
+    if (targetState === 'full' && !snaps.hasFull) {
+        targetState = snaps.hasAuto ? 'auto' : 'peek';
+    } else if (targetState === 'auto' && !snaps.hasAuto) {
+        targetState = 'peek';
+    }
+
+    const targetH = snaps[targetState];
+    sheet.style.transition = animate ? 'height 0.25s cubic-bezier(0.2, 0, 0, 1)' : 'none';
+    sheet.style.height = `${targetH}px`;
+    _sheetState = targetState;
+
+    if (targetState === 'full' && snaps.needsScroll) {
+        sheet.classList.add('sheet-full');
+    } else {
+        sheet.classList.remove('sheet-full');
+    }
+}
+
+// Dinamikus tartalomváltozás (képek betöltése, Közelben menü, elforgatás) figyelése mobilon
+(function initSheetAutoResize() {
+    if (!sheet || !content) return;
+    let resizeRaf = null;
+    const scheduleSync = (animate = true) => {
+        if (resizeRaf) cancelAnimationFrame(resizeRaf);
+        resizeRaf = requestAnimationFrame(() => {
+            resizeRaf = null;
+            syncSheetHeight({ animate });
+        });
+    };
+
+    if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => scheduleSync(true));
+        const observeChildren = () => {
+            for (const child of content.children) {
+                ro.observe(child);
+            }
+        };
+        observeChildren();
+
+        if (typeof MutationObserver !== 'undefined') {
+            const mo = new MutationObserver(() => {
+                observeChildren();
+                scheduleSync(true);
+            });
+            mo.observe(content, { childList: true });
+        }
+    }
+
+    let winResizeTimer = null;
+    window.addEventListener('resize', () => {
+        if (winResizeTimer) clearTimeout(winResizeTimer);
+        winResizeTimer = setTimeout(() => scheduleSync(false), 80);
+    });
+})();
 
 /**
  * Összecsukja az információs panelt a minimális (peek) állapotába.
@@ -14761,14 +14831,14 @@ function expandToNavHeight() {
         return;
     }
 
-    const autoH = typeof getAutoHeight === 'function' ? getAutoHeight() : 280;
-    const maxNavH = Math.round(window.innerHeight * 0.42);
-    const targetH = Math.min(Math.max(autoH, 220), maxNavH);
+    const snaps = _getSnapPoints();
+    const targetState = snaps.hasAuto ? 'auto' : 'peek';
+    const targetH = snaps[targetState];
 
     sheet.style.transition = 'height 0.3s cubic-bezier(0.2, 0.8, 0.2, 1)';
     sheet.style.height = `${targetH}px`;
     sheet.classList.remove('sheet-full');
-    _sheetState = 'auto';
+    _sheetState = targetState;
 
     const scrollContent = document.getElementById('sheet-scroll-content');
     if (scrollContent) scrollContent.scrollTop = 0;
@@ -14806,22 +14876,29 @@ function collapseToPeek() {
  */
 function _snapSheetTo(target) {
     const snaps = _getSnapPoints();
-    const targetH = snaps[target];
+    let resolvedTarget = target;
+    if (resolvedTarget === 'full' && !snaps.hasFull) {
+        resolvedTarget = snaps.hasAuto ? 'auto' : 'peek';
+    } else if (resolvedTarget === 'auto' && !snaps.hasAuto) {
+        resolvedTarget = 'peek';
+    }
+
+    const targetH = snaps[resolvedTarget];
     
     // Ruganyos (spring) animációs görbe alkalmazása a természetesebb fizikai hatásért
     sheet.style.transition = 'height 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
     sheet.style.height = `${targetH}px`;
     
     // Állapot frissítés
-    _sheetState = target;
+    _sheetState = resolvedTarget;
     
-    if (target === 'full') {
+    if (resolvedTarget === 'full' && snaps.needsScroll) {
         sheet.classList.add('sheet-full');
     } else {
         sheet.classList.remove('sheet-full');
     }
     
-    if (target === 'peek') {
+    if (resolvedTarget === 'peek') {
         content.scrollTop = 0;
     }
 }
@@ -14956,36 +15033,50 @@ function _onSheetDragEnd() {
     const currentHeight = sheet.getBoundingClientRect().height;
     const snaps = _getSnapPoints();
     
-    let target;
+    let target = 'peek';
     
-    // 1. Határozott lendület (Flick) esetén sebesség alapú döntés
-    if (_dragVelocity > 0.35) {
-        // Lefelé flick
-        if (currentHeight > snaps.auto + 30) {
-            target = (_dragVelocity > 0.9) ? 'peek' : 'auto';
-        } else {
+    if (!snaps.hasAuto && !snaps.hasFull) {
+        // Csak 1 snap pont létezik (peek)
+        target = 'peek';
+    } else if (!snaps.hasFull) {
+        // 2 snap pont létezik: peek ↔ auto
+        if (_dragVelocity > 0.35) {
             target = 'peek';
-        }
-    } else if (_dragVelocity < -0.35) {
-        // Felfelé flick
-        if (currentHeight < snaps.auto - 20) {
+        } else if (_dragVelocity < -0.35) {
             target = 'auto';
         } else {
-            target = 'full';
+            const midPeekAuto = (snaps.peek + snaps.auto) / 2;
+            target = (currentHeight < midPeekAuto) ? 'peek' : 'auto';
         }
     } else {
-        // 2. Távolság / Pozíció alapú felezőpontos snap zónák:
-        // A legközelebbi snap magassági pozíció beállítása
-        // soha semmilyen körülmények között nem maradhat a kettő között!
-        const midPeekAuto = (snaps.peek + snaps.auto) / 2;
-        const midAutoFull = (snaps.auto + snaps.full) / 2;
-        
-        if (currentHeight < midPeekAuto) {
-            target = 'peek';
-        } else if (currentHeight < midAutoFull) {
-            target = 'auto';
+        // 3 snap pont létezik: peek ↔ auto ↔ full
+        // 1. Határozott lendület (Flick) esetén sebesség alapú döntés
+        if (_dragVelocity > 0.35) {
+            // Lefelé flick
+            if (currentHeight > snaps.auto + 30) {
+                target = (_dragVelocity > 0.9) ? 'peek' : 'auto';
+            } else {
+                target = 'peek';
+            }
+        } else if (_dragVelocity < -0.35) {
+            // Felfelé flick
+            if (currentHeight < snaps.auto - 20) {
+                target = 'auto';
+            } else {
+                target = 'full';
+            }
         } else {
-            target = 'full';
+            // 2. Távolság / Pozíció alapú felezőpontos snap zónák:
+            const midPeekAuto = (snaps.peek + snaps.auto) / 2;
+            const midAutoFull = (snaps.auto + snaps.full) / 2;
+            
+            if (currentHeight < midPeekAuto) {
+                target = 'peek';
+            } else if (currentHeight < midAutoFull) {
+                target = 'auto';
+            } else {
+                target = 'full';
+            }
         }
     }
     
