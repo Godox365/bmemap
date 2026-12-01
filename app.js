@@ -7722,33 +7722,50 @@ function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature
         
         let name = formatFeatureName(feat, currentBuildingKey);
         let isPoi = false;
+        let matchedPoiName = null;
+
+        if (typeof POI_TYPES !== 'undefined') {
+            for (const key in POI_TYPES) {
+                if (POI_TYPES[key].filter(p)) {
+                    matchedPoiName = POI_TYPES[key].name;
+                    isPoi = true;
+                    break;
+                }
+            }
+        }
 
         // Ha nincs neve, vagy csak egy értelmetlen OSM azonosító szám
         if (!name || (!isNaN(name) && name.toString().length > 5)) {
-            let matchedPoiName = null;
-            if (typeof POI_TYPES !== 'undefined') {
-                for (const key in POI_TYPES) {
-                    if (POI_TYPES[key].filter(p)) { 
-                        matchedPoiName = POI_TYPES[key].name; 
-                        isPoi = true; // Megjegyezzük, hogy ez egy POI
-                        break; 
-                    }
-                }
-            }
             name = matchedPoiName || (typeof getHungarianType === 'function' ? getHungarianType(p) : "Hely");
         }
 
+        // Csak akkor kap " terem" utótagot, ha ténylegesen terem (nem POI, nem automata, nem bejárat, nem épület stb.)
+        const NON_ROOM_TYPES = new Set([
+            'toilets', 'toilet', 'wc', 'stairs', 'staircase', 'elevator', 'lift',
+            'corridor', 'hall', 'lobby', 'entrance', 'exit', 'shop', 'cafe',
+            'restaurant', 'cafeteria', 'canteen', 'porter', 'reception',
+            'cloakroom', 'vending', 'kitchen', 'passage', 'building', 'atrium'
+        ]);
+        const roomTag = typeof p.room === 'string' ? p.room.toLowerCase().trim() : '';
+        const isActualRoom = !isPoi
+            && !p.amenity && !p.shop && !p.vending && !p.entrance && !p.highway
+            && !p.building && !p._isBuilding && !p._isCampusOverview
+            && (p.indoor === 'room' || Boolean(roomTag))
+            && (!roomTag || !NON_ROOM_TYPES.has(roomTag));
+
         const lower = name.toLowerCase();
-        // Kibővített szűrés: a dedikált POI-k (isPoi) sosem kapnak "terem" utótagot
-        const hasType = isPoi || lower.includes('terem') || lower.includes('labor') || 
-                        lower.includes('mosdó') || lower.includes('wc') || 
-                        lower.includes('lépcső') || lower.includes('bejárat') || 
-                        lower.includes('porta') || lower.includes('büfé') || 
-                        lower.includes('automata') || lower.includes('mikró') || 
-                        lower.includes('atm');
-        
-        // Csak az egyszerű szobaszámok (pl. "QBF11") kapják meg a " terem" végződést
-        if (!hasType && name.length < 20) name += " terem";
+        const alreadyHasType = lower.includes('terem') || lower.includes('labor') ||
+                               lower.includes('előadó') || lower.includes('iroda') ||
+                               lower.includes('tanszék') || lower.includes('könyvtár') ||
+                               lower.includes('aula') || lower.includes('mosdó') ||
+                               lower.includes('wc') || lower.includes('lépcső') ||
+                               lower.includes('bejárat') || lower.includes('porta') ||
+                               lower.includes('büfé') || lower.includes('automata') ||
+                               lower.includes('mikró') || lower.includes('atm') ||
+                               lower.includes('lift');
+
+        // Csak a tényleges termek rövid szobaszámai (pl. "QBF11") kapják meg a " terem" végződést
+        if (isActualRoom && !alreadyHasType && name.length < 20) name += " terem";
         
         return escapeHTML(name);
     };
