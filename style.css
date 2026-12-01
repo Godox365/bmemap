@@ -4707,3 +4707,68 @@ body.light-mode .route-card-time.speed-slow   { color: #c2410c; }
         animation: none;
     }
 }
+
+/* === ROUTE WARNING CARD (#2 - Újrahasznosítható útvonal / itiner-lépés figyelmeztető kártya) === */
+.route-warnings {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 6px 12px 8px 12px;
+}
+
+.timeline-step-warning {
+    position: relative;
+    padding: 0 6px 6px 32px;
+}
+
+.timeline-step-warning::before {
+    content: "";
+    position: absolute;
+    left: 10px;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    background: color-mix(in srgb, var(--text-main) 18%, transparent);
+}
+
+.route-warning-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #f59e0b;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.35;
+    box-sizing: border-box;
+    max-width: 100%;
+}
+
+.route-warning-text {
+    flex: 1;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-break: break-word;
+}
+
+.route-warning-card .material-symbols-outlined {
+    font-size: 16px;
+    line-height: 1.2;
+    margin-top: 1px;
+    flex-shrink: 0;
+    color: #f59e0b;
+}
+
+[data-theme="light"] .route-warning-card {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(217, 119, 6, 0.35);
+    color: #b45309;
+}
+
+[data-theme="light"] .route-warning-card .material-symbols-outlined {
+    color: #d97706;
+}
