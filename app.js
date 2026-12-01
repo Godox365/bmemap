@@ -100,17 +100,57 @@ initRemotePhotos();
  */
 const CAMPUS_OVERVIEW_ZOOM = 16.0;
 const _buildingJsonCache = new Map();
+const _buildingGraphCache = new Map();
+const _outdoorGraphCache = new Map();
 let campusGeoJsonData = null;
 let _campusDataFetchPromise = null;
+let campusPathsData = null;
+let _campusPathsFetchPromise = null;
+let _activeMultiBuildingRoute = null;
 
 /**
- * Szűri a kampusz rétegeket: beltéri módban az aktív épület kontúrja, kitöltése és betűjele eltűnik, a szomszédos épületeké látható marad.
+ * Dual-Building render kontextus: aktív multi-building navigációnál visszaadja a másodlagos
+ * beltéri épület adatait (kulcs, mentett szint, cache-elt GeoJSON), ha elérhető.
+ */
+function getDualBuildingRenderContext() {
+    if (!_activeMultiBuildingRoute || !_activeMultiBuildingRoute.isMultiBuilding) return null;
+    const curB = String(currentBuildingKey || '').toUpperCase();
+    const sB = _activeMultiBuildingRoute.startBuilding;
+    const tB = _activeMultiBuildingRoute.endBuilding;
+    let otherB = null;
+    if (sB && sB !== 'OUTDOOR' && sB !== curB && typeof BUILDINGS !== 'undefined' && BUILDINGS[sB]) {
+        otherB = sB;
+    } else if (tB && tB !== 'OUTDOOR' && tB !== curB && typeof BUILDINGS !== 'undefined' && BUILDINGS[tB]) {
+        otherB = tB;
+    }
+    if (!otherB || !_buildingJsonCache.has(otherB)) return null;
+    const otherGeoJson = _buildingJsonCache.get(otherB);
+    if (!otherGeoJson || !Array.isArray(otherGeoJson.features)) return null;
+    const otherLevel = (_activeMultiBuildingRoute.buildingLevels && _activeMultiBuildingRoute.buildingLevels[otherB] !== undefined)
+        ? String(_activeMultiBuildingRoute.buildingLevels[otherB])
+        : (typeof getDefaultLevelForBuilding === 'function' ? String(getDefaultLevelForBuilding(otherB)) : '0');
+    return { otherBuildingKey: otherB, otherLevel, otherGeoJson };
+}
+
+/**
+ * Szűri a kampusz rétegeket: beltéri módban az aktív (és Dual-Building esetén a másodlagos) épület
+ * kontúrja, kitöltése és betűjele eltűnik, a szomszédos épületeké látható marad.
  */
 function updateCampusLayersFilter() {
     if (typeof map === 'undefined' || !map.getLayer) return;
     const zoom = map.getZoom ? map.getZoom() : 18;
     const isIndoorMode = zoom >= CAMPUS_OVERVIEW_ZOOM && typeof currentBuildingKey !== 'undefined' && currentBuildingKey;
-    const filter = isIndoorMode ? ['!=', ['get', 'key'], currentBuildingKey] : null;
+    let filter = null;
+    if (isIndoorMode) {
+        const hiddenKeys = [String(currentBuildingKey).toUpperCase()];
+        const dualCtx = getDualBuildingRenderContext();
+        if (dualCtx && dualCtx.otherBuildingKey && !hiddenKeys.includes(dualCtx.otherBuildingKey)) {
+            hiddenKeys.push(dualCtx.otherBuildingKey);
+        }
+        filter = hiddenKeys.length === 1
+            ? ['!=', ['get', 'key'], hiddenKeys[0]]
+            : ['!', ['in', ['get', 'key'], ['literal', hiddenKeys]]];
+    }
 
     if (map.getLayer('campus-building-stroke')) map.setFilter('campus-building-stroke', filter);
     if (map.getLayer('campus-building-fill')) map.setFilter('campus-building-fill', filter);
@@ -232,6 +272,59 @@ try {
         })
         .catch(() => null);
 } catch(e) {}
+
+try {
+    _campusPathsFetchPromise = fetch('./data/campus_paths.json')
+        .then(r => r.ok ? r.json() : null)
+        .then(data => {
+            if (data && data.type === 'FeatureCollection') {
+                campusPathsData = data;
+            }
+            return campusPathsData;
+        })
+        .catch(() => null);
+} catch(e) {}
+
+async function ensureCampusPathsLoaded() {
+    if (campusPathsData && Array.isArray(campusPathsData.features)) return campusPathsData;
+    if (_campusPathsFetchPromise) {
+        const res = await _campusPathsFetchPromise;
+        if (res && Array.isArray(res.features)) return res;
+    }
+    try {
+        const r = await fetch('./data/campus_paths.json');
+        if (r.ok) {
+            const data = await r.json();
+            if (data && data.type === 'FeatureCollection') {
+                campusPathsData = data;
+                return campusPathsData;
+            }
+        }
+    } catch (e) {}
+    return null;
+}
+
+async function ensureBuildingDataLoaded(buildingKey) {
+    const key = String(buildingKey || '').trim().toUpperCase();
+    if (!key || typeof BUILDINGS === 'undefined' || !BUILDINGS[key]) return null;
+    if (_buildingJsonCache.has(key)) return _buildingJsonCache.get(key);
+    if (key === currentBuildingKey && geoJsonData && Array.isArray(geoJsonData.features)) {
+        _buildingJsonCache.set(key, geoJsonData);
+        return geoJsonData;
+    }
+    try {
+        const res = await fetch(`./data/${key.toLowerCase()}_epulet.json`);
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data && Array.isArray(data.features)) {
+            _buildingJsonCache.set(key, data);
+            return data;
+        }
+    } catch (e) {
+        console.warn(`Nem sikerült betölteni a(z) ${key} épület adatait:`, e);
+    }
+    return null;
+}
 
 
 /**
@@ -2486,9 +2579,13 @@ function focusOnEndpoint(type) {
     const target = (type === 'start') ? activeNavSource : activeNavTarget;
     
     if (target) {
-        // 1. Szintváltás (ha a kiválasztott elemhez tartozik szintinformáció)
+        const targetB = String(target._buildingKey || (target.properties && target.properties._buildingKey) || '').toUpperCase();
         const levels = getLevelsFromFeature(target);
-        if (levels.length > 0) {
+        if (targetB && targetB !== String(currentBuildingKey || '').toUpperCase() && typeof BUILDINGS !== 'undefined' && BUILDINGS[targetB]) {
+            _preserveActiveRouteOnBuildingSwitch = true;
+            if (levels.length > 0) pendingTargetLevel = levels[0];
+            changeBuilding(targetB, null, null, true, false);
+        } else if (levels.length > 0) {
             switchLevel(levels[0]);
         }
         
@@ -2496,10 +2593,7 @@ function focusOnEndpoint(type) {
         smartFlyTo(target);
 
         // 3. Vizuális kiemelés (Highlight) kezelése
-        // A kiemelést kizárólag a célpontnál alkalmazzuk, a kezdőpontnál 
-        // (amely gyakran csak egy virtuális koordináta) ez zavaró lehet.
         if (type === 'end') {
-            // A kiemelés kirajzolása anélkül, hogy megnyitná a részletező panelt (sheet)
             drawSelectedHighlight(target);
         }
     }
@@ -2951,7 +3045,6 @@ function _initMapLayers() {
 
     map.addLayer({
         id: 'campus-building-stroke', type: 'line', source: 'campus-geojson',
-        maxzoom: 18.6,
         paint: {
             'line-color': ['case', ['==', ['get', 'hasIndoor'], true], '#8A2432', get('--color-outline', '#555555')],
             'line-width': ['case', ['==', ['get', 'hasIndoor'], true], 2.0, 1.2],
@@ -2959,7 +3052,7 @@ function _initMapLayers() {
                 'interpolate', ['linear'], ['zoom'],
                 16.0, 0.95,
                 18.0, 0.95,
-                18.5, 0.0
+                18.5, 0.25
             ]
         }
     });
@@ -3132,6 +3225,12 @@ function _initMapLayers() {
     
     // 9. ÚTVONAL
     map.addLayer({
+        id: 'route-outdoor', type: 'line', source: 'route-geojson',
+        filter: ['==', ['get', 'routeType'], 'outdoor'],
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': get('--color-route-primary'), 'line-width': 5 }
+    });
+    map.addLayer({
         id: 'route-walk', type: 'line', source: 'route-geojson',
         filter: ['==', ['get', 'routeType'], 'walk'],
         layout: { 'line-join': 'round', 'line-cap': 'round' },
@@ -3145,7 +3244,7 @@ function _initMapLayers() {
     });
     map.addLayer({
         id: 'route-arrows', type: 'symbol', source: 'route-geojson',
-        filter: ['==', ['get', 'routeType'], 'walk'],
+        filter: ['in', ['get', 'routeType'], ['literal', ['walk', 'outdoor']]],
         layout: {
             'symbol-placement': 'line',
             'symbol-spacing': 100,
@@ -3403,9 +3502,11 @@ function checkBuildingAutoSwitch() {
 
     const zoom = map.getZoom();
     if (zoom < CAMPUS_OVERVIEW_ZOOM) return;
-    if (activeRouteData) return; // Ne szakítsuk meg az aktív navigációt
-    if (selectedFeature && !selectedFeature.properties._isCampusOverview) return; // Ne zavarjuk a teremnézetet
-    if (selectedFeature && (selectedFeature.properties._isBuilding || selectedFeature._isBuilding)) return; // Ne zavarjuk a manuálisan kijelölt épületet
+    const isPickMode = Boolean(typeof NavPanel !== 'undefined' && typeof NavPanel.isPickingOnMap === 'function' && NavPanel.isPickingOnMap());
+    const isMultiNav = Boolean(_activeMultiBuildingRoute && _activeMultiBuildingRoute.isMultiBuilding);
+    if (activeRouteData && !isMultiNav && !isPickMode) return; // Egyépületes navigációt továbbra is védjük
+    if (!isMultiNav && !isPickMode && selectedFeature && !selectedFeature.properties._isCampusOverview) return; // Ne zavarjuk a teremnézetet
+    if (!isMultiNav && !isPickMode && selectedFeature && (selectedFeature.properties._isBuilding || selectedFeature._isBuilding)) return; // Ne zavarjuk a manuálisan kijelölt épületet
     if (!campusGeoJsonData || !campusGeoJsonData.features || campusGeoJsonData.features.length === 0) return;
 
     const center = (typeof getEffectiveMapCenter === 'function') ? getEffectiveMapCenter() : map.getCenter();
@@ -3414,7 +3515,7 @@ function checkBuildingAutoSwitch() {
     // Asymmetric Hysteresis:
     // When currentBuildingKey === 'KT', do not auto-switch to K while panning over the bridge and library wing
     // (extend the boundary eastward to lng > 19.0553, towards K's inner courtyard/Aula).
-    if (currentBuildingKey === 'KT' && center.lng <= 19.0553 && center.lat >= 47.4805 && center.lat <= 47.4816) {
+    if (!isMultiNav && !isPickMode && currentBuildingKey === 'KT' && center.lng <= 19.0553 && center.lat >= 47.4805 && center.lat <= 47.4816) {
         return;
     }
 
@@ -3424,6 +3525,12 @@ function checkBuildingAutoSwitch() {
     const targetKey = (matchedBuilding.properties.key || matchedBuilding.properties.code || "").toUpperCase();
     const hasIndoor = matchedBuilding.properties.hasIndoor === true || matchedBuilding.properties.hasIndoor === 'true';
 
+    // Aktív multi-building navigációnál (ha nem pick módban vagyunk) csak az útvonalban érintett beltéri épületek között váltunk
+    if (isMultiNav && !isPickMode) {
+        const isRouteBuilding = (targetKey === _activeMultiBuildingRoute.startBuilding || targetKey === _activeMultiBuildingRoute.endBuilding);
+        if (!isRouteBuilding) return;
+    }
+
     // Ha van beltéri térkép, és másik épületről van szó:
     if (hasIndoor && targetKey && targetKey !== currentBuildingKey && BUILDINGS[targetKey]) {
         _isBuildingSwitching = true;
@@ -3432,6 +3539,15 @@ function checkBuildingAutoSwitch() {
         // Szintválasztó elrejtése a váltás alatt
         const lvlCtrl = document.querySelector('.level-control');
         if (lvlCtrl) lvlCtrl.classList.add('hidden');
+
+        if (isMultiNav) {
+            if (!_activeMultiBuildingRoute.buildingLevels) _activeMultiBuildingRoute.buildingLevels = {};
+            _activeMultiBuildingRoute.buildingLevels[String(currentBuildingKey).toUpperCase()] = String(currentLevel);
+            _preserveActiveRouteOnBuildingSwitch = true;
+            if (_activeMultiBuildingRoute.buildingLevels[targetKey] !== undefined) {
+                pendingTargetLevel = _activeMultiBuildingRoute.buildingLevels[targetKey];
+            }
+        }
 
         changeBuilding(targetKey, null, null, true);
 
@@ -3911,7 +4027,15 @@ function _initMapEventListeners() {
         const targetFeature = features[0];
         let fullFeature = null;
 
-        if (geoJsonData && geoJsonData.features) {
+        const dualB = targetFeature.properties ? targetFeature.properties._dualBuildingKey : null;
+        if (dualB && dualB !== String(currentBuildingKey || '').toUpperCase() && _buildingJsonCache.has(dualB)) {
+            const dualData = _buildingJsonCache.get(dualB);
+            const idx = targetFeature.properties ? targetFeature.properties._featureIndex : undefined;
+            if (dualData && Array.isArray(dualData.features) && idx !== undefined && dualData.features[idx]) {
+                fullFeature = dualData.features[idx];
+                fullFeature._buildingKey = dualB;
+            }
+        } else if (geoJsonData && geoJsonData.features) {
             const idx = targetFeature.properties ? targetFeature.properties._featureIndex : undefined;
             if (idx !== undefined && geoJsonData.features[idx]) {
                 fullFeature = geoJsonData.features[idx];
@@ -3962,6 +4086,7 @@ function _applyThemeToMapLayers() {
     if (map.getLayer('elevator-stroke')) map.setPaintProperty('elevator-stroke', 'line-color', get('--color-elevator-stroke'));
     if (map.getLayer('highlight-line')) map.setPaintProperty('highlight-line', 'line-color', get('--color-highlight'));
     if (map.getLayer('highlight-circle')) map.setPaintProperty('highlight-circle', 'circle-stroke-color', get('--color-highlight'));
+    if (map.getLayer('route-outdoor')) map.setPaintProperty('route-outdoor', 'line-color', get('--color-route-primary'));
     if (map.getLayer('route-walk')) map.setPaintProperty('route-walk', 'line-color', get('--color-route-primary'));
     if (map.getLayer('route-transit')) map.setPaintProperty('route-transit', 'line-color', get('--color-route-secondary'));
     if (map.getLayer('room-labels')) {
@@ -5502,6 +5627,7 @@ function toggleBuildingMenu() {
  */
 let _preserveCameraNextLoad = false;
 let _preserveCameraOnBuildingChange = false;
+let _preserveActiveRouteOnBuildingSwitch = false;
 let pendingTargetLevel = null;
 if (typeof window !== 'undefined') {
     window._preserveCameraNextLoad = false;
@@ -5547,7 +5673,8 @@ function changeBuilding(key, autoSearchTerm = null, targetId = null, preserveCam
         }
         settingsModal.classList.remove('visible');
     }
-    const keepNavSheet = Boolean(autoStartNav && typeof NavPanel !== 'undefined' && NavPanel._buildingSwitchInProgress);
+    const isPickMode = Boolean(typeof NavPanel !== 'undefined' && typeof NavPanel.isPickingOnMap === 'function' && NavPanel.isPickingOnMap());
+    const keepNavSheet = Boolean((autoStartNav && typeof NavPanel !== 'undefined' && NavPanel._buildingSwitchInProgress) || _preserveActiveRouteOnBuildingSwitch || isPickMode);
     if (typeof closeSheet === 'function' && !keepNavSheet) closeSheet();
     _resetMapPadding(preserveCamera);
 
@@ -5581,20 +5708,24 @@ function changeBuilding(key, autoSearchTerm = null, targetId = null, preserveCam
     if (_mapLayersInitialized) {
         const empty = { type: 'FeatureCollection', features: [] };
         if (map.getSource('indoor-geojson')) map.getSource('indoor-geojson').setData(empty);
-        if (map.getSource('route-geojson')) map.getSource('route-geojson').setData(empty);
-        if (map.getSource('highlight-geojson')) map.getSource('highlight-geojson').setData(empty);
+        if (!_preserveActiveRouteOnBuildingSwitch) {
+            if (map.getSource('route-geojson')) map.getSource('route-geojson').setData(empty);
+            if (map.getSource('highlight-geojson')) map.getSource('highlight-geojson').setData(empty);
+        }
         if (map.getSource('labels-geojson')) map.getSource('labels-geojson').setData(empty);
     }
 
-    _clearRouteMarkers();
-    _clearArrowMarkers();
+    if (!_preserveActiveRouteOnBuildingSwitch) {
+        _clearRouteMarkers();
+        _clearArrowMarkers();
+    }
     _clearPoiMarkers();
     _clearFavoriteMarkers();
     _clearRoomIconMarkers();
     _clearRoomLabelMarkers();
     
     activePoiCategory = null;
-    if (typeof NavPanel !== 'undefined' && NavPanel.isActive() && !NavPanel._buildingSwitchInProgress) {
+    if (typeof NavPanel !== 'undefined' && NavPanel.isActive() && !NavPanel._buildingSwitchInProgress && !_preserveActiveRouteOnBuildingSwitch && !isPickMode) {
         NavPanel.close({ restore: false });
     }
 
@@ -5651,6 +5782,38 @@ function closeModal() {
  */
 function toKey(lat, lon, level) { 
     return `${parseFloat(lat).toFixed(PRECISION)},${parseFloat(lon).toFixed(PRECISION)},${level}`; 
+}
+
+/**
+ * Névterezett csomópont-kulcs generálása épületközi / kültéri gráfhoz.
+ * Formátum: "BUILDING:lat,lon,level" (kültéren: "OUTDOOR:lat,lon,0").
+ */
+function toScopedKey(buildingKey, lat, lon, level) {
+    const b = String(buildingKey || 'OUTDOOR').toUpperCase();
+    return `${b}:${parseFloat(lat).toFixed(PRECISION)},${parseFloat(lon).toFixed(PRECISION)},${level}`;
+}
+
+/**
+ * Felbont egy hagyományos ("lat,lon,level") vagy névterezett ("B:lat,lon,level") kulcsot.
+ * @param {string} key
+ * @returns {{ building: string|null, lat: number, lon: number, level: string }}
+ */
+function parseScopedKey(key) {
+    const str = String(key || '');
+    const colonIdx = str.indexOf(':');
+    let building = null;
+    let rest = str;
+    if (colonIdx !== -1) {
+        building = str.slice(0, colonIdx);
+        rest = str.slice(colonIdx + 1);
+    }
+    const parts = rest.split(',');
+    return {
+        building,
+        lat: parseFloat(parts[0]),
+        lon: parseFloat(parts[1]),
+        level: parts[2] !== undefined ? parts[2] : '0'
+    };
 }
 
 /**
@@ -5966,6 +6129,12 @@ async function loadOsmData() {
                 switchLevel(targetLvl);
             }
         }
+        if (_preserveActiveRouteOnBuildingSwitch) {
+            _preserveActiveRouteOnBuildingSwitch = false;
+            if (typeof updateRouteVisibility === 'function') {
+                updateRouteVisibility(currentLevel);
+            }
+        }
 
         // Függőben lévő épület adatlap megnyitása (indoor épület kattintás esetén)
         // Az openSheet hívás a processOsmData után történik, hogy ne ütközzön a buildingváltás lépéseivel.
@@ -6254,17 +6423,45 @@ function triggerBlueprintAnimation() {
 function renderLevel(level, animate = true) {
     if (!geoJsonData || !_mapLayersInitialized || !map.getSource('indoor-geojson')) return;
 
+    const primaryFeatures = geoJsonData.features.filter(f => {
+        const feats = getLevelsFromFeature(f);
+        if (feats.length === 0 && (f.properties.entrance || f.properties.door)) return true;
+        return feats.includes(level);
+    });
+
+    const dualCtx = (typeof getDualBuildingRenderContext === 'function') ? getDualBuildingRenderContext() : null;
+    let combinedFeatures = primaryFeatures;
+    if (dualCtx && dualCtx.otherGeoJson && Array.isArray(dualCtx.otherGeoJson.features)) {
+        const secondaryFeatures = [];
+        dualCtx.otherGeoJson.features.forEach((f, idx) => {
+            const feats = getLevelsFromFeature(f);
+            const matches = (feats.length === 0 && f.properties && (f.properties.entrance || f.properties.door)) || feats.includes(dualCtx.otherLevel);
+            if (!matches) return;
+            secondaryFeatures.push({
+                type: f.type || 'Feature',
+                id: 100000 + idx,
+                geometry: f.geometry,
+                properties: Object.assign({}, f.properties || {}, {
+                    _dualBuildingKey: dualCtx.otherBuildingKey,
+                    _featureIndex: idx
+                })
+            });
+        });
+        if (secondaryFeatures.length > 0) {
+            combinedFeatures = primaryFeatures.concat(secondaryFeatures);
+        }
+    }
+
     const levelFeatures = {
         type: 'FeatureCollection',
-        features: geoJsonData.features.filter(f => {
-            const feats = getLevelsFromFeature(f);
-            if (feats.length === 0 && (f.properties.entrance || f.properties.door)) return true;
-            return feats.includes(level);
-        })
+        features: combinedFeatures
     };
 
     map.getSource('indoor-geojson').setData(levelFeatures);
 
+    if (typeof updateCampusLayersFilter === 'function') {
+        updateCampusLayersFilter();
+    }
     updateRouteVisibility(level);
     updateSelectedHighlight(level);
     _drawRoomIcons(level);
@@ -7607,9 +7804,11 @@ function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature
     }
     itineraryDiv.style.display = 'block';
 
-    const routesToRender = (typeof NavPanel !== 'undefined' && Array.isArray(NavPanel.routes) && NavPanel.routes.length > 0 && opts && opts._fromSelectRoute)
-        ? NavPanel.routes
-        : [{ id: 'primary', stats, itinerary, sourceFeature, targetFeature, viaText }];
+    const routesToRender = (opts && Array.isArray(opts.routes) && opts.routes.length > 0)
+        ? opts.routes
+        : ((typeof NavPanel !== 'undefined' && Array.isArray(NavPanel.routes) && NavPanel.routes.length > 0 && opts && opts._fromSelectRoute)
+            ? NavPanel.routes
+            : [{ id: 'primary', stats, itinerary, sourceFeature, targetFeature, viaText }]);
     const selectedIdx = (typeof NavPanel !== 'undefined' && opts && opts._fromSelectRoute)
         ? NavPanel.selectedRouteIndex
         : 0;
@@ -7648,6 +7847,15 @@ function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature
                         </button>` : ''}
                     </div>
                 </div>
+                ${Array.isArray(route.warnings) && route.warnings.length > 0 ? `
+                <div class="route-warnings">
+                    ${route.warnings.map(w => `
+                        <div class="route-warning-card">
+                            <span class="material-symbols-outlined">${escapeHTML(w.icon || 'warning')}</span>
+                            <span>${escapeHTML(w.text || '')}</span>
+                        </div>
+                    `).join('')}
+                </div>` : ''}
                 <div class="route-timeline">
                     <div class="timeline-step is-start" onclick="focusOnEndpoint('start')">
                         <div class="timeline-dot"><span class="material-symbols-outlined">trip_origin</span></div>
@@ -7659,12 +7867,23 @@ function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature
             const safeText = escapeHTML(step.text);
             const safeIcon = escapeHTML(step.icon);
             const safeLevel = escapeHTML(step.level);
+            const safeBuilding = escapeHTML(step.building || '');
             html += `
-                    <div class="timeline-step" onclick="focusOnRouteSegment(this.dataset.level)" data-level="${safeLevel}">
+                    <div class="timeline-step" onclick="focusOnRouteSegment(this.dataset.level, this.dataset.building || null)" data-level="${safeLevel}" data-building="${safeBuilding}">
                         <div class="timeline-dot"><span class="material-symbols-outlined">${safeIcon}</span></div>
                         <span class="timeline-step-label">${safeText}</span>
                     </div>
             `;
+            if (step.warning && step.warning.text) {
+                html += `
+                    <div class="timeline-step-warning">
+                        <div class="route-warning-card">
+                            <span class="material-symbols-outlined">${escapeHTML(step.warning.icon || 'warning')}</span>
+                            <span class="route-warning-text">${escapeHTML(step.warning.text)}</span>
+                        </div>
+                    </div>
+                `;
+            }
         });
 
         html += `
@@ -7699,7 +7918,7 @@ function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature
     }
 
     if (!(opts && opts.silent) && !(typeof IS_EMBED_MODE !== 'undefined' && IS_EMBED_MODE) && typeof NavPanel !== 'undefined') {
-        NavPanel.onRouteRendered(sourceFeature, targetFeature, stats, itinerary);
+        NavPanel.onRouteRendered(sourceFeature, targetFeature, stats, itinerary, opts);
     }
     if (typeof NavPanel !== 'undefined' && typeof NavPanel._observeRouteAlternatives === 'function') {
         NavPanel._observeRouteAlternatives();
@@ -7710,32 +7929,50 @@ function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature
  * Kameramozgatás és fókuszálás az adott útvonalszakaszra navigáció közben.
  * @param {number} segmentIndex - A fókuszálandó útvonalszakasz indexe.
  */
-function focusOnRouteSegment(level) {
+function focusOnRouteSegment(level, building = null) {
     if (!currentRoutePath || currentRoutePath.length === 0) return;
 
-    switchLevel(level);
+    const targetB = building ? String(building).toUpperCase() : null;
+    const isOutdoorFocus = targetB === 'OUTDOOR';
+
+    if (!isOutdoorFocus && targetB && targetB !== String(currentBuildingKey || '').toUpperCase() && typeof BUILDINGS !== 'undefined' && BUILDINGS[targetB]) {
+        _preserveActiveRouteOnBuildingSwitch = true;
+        pendingTargetLevel = level;
+        changeBuilding(targetB, null, null, true, false);
+    } else if (!isOutdoorFocus && level !== undefined && level !== null) {
+        switchLevel(level);
+    }
 
     const routePoints = [];
     currentRoutePath.forEach(key => {
-        const parts = key.split(','); // Formátum: lat, lon, level
-        if (parts[2] === level) {
-            routePoints.push([parseFloat(parts[1]), parseFloat(parts[0])]);
+        const parsed = parseScopedKey(key);
+        if (isOutdoorFocus) {
+            if (parsed.building === 'OUTDOOR') routePoints.push([parsed.lon, parsed.lat]);
+        } else {
+            const buildingMatch = !targetB || !parsed.building || parsed.building === targetB;
+            if (buildingMatch && parsed.level === String(level)) {
+                routePoints.push([parsed.lon, parsed.lat]);
+            }
         }
     });
 
-    // Ha az indulási pont ezen a szinten van, bevonjuk annak teljes kiterjedését is
-    if (activeNavSource) {
-        const sLevels = getLevelsFromFeature(activeNavSource);
-        if (sLevels.includes(level)) {
-            _addFeatureCoordsToBounds(activeNavSource, routePoints);
+    if (!isOutdoorFocus) {
+        // Ha az indulási pont ezen a szinten van, bevonjuk annak teljes kiterjedését is
+        if (activeNavSource) {
+            const sB = String(activeNavSource._buildingKey || (activeNavSource.properties && activeNavSource.properties._buildingKey) || '').toUpperCase();
+            const sLevels = getLevelsFromFeature(activeNavSource);
+            if ((!targetB || !sB || sB === targetB) && sLevels.includes(String(level))) {
+                _addFeatureCoordsToBounds(activeNavSource, routePoints);
+            }
         }
-    }
 
-    // Ha az érkezési pont ezen a szinten van, bevonjuk annak teljes kiterjedését is
-    if (activeNavTarget) {
-        const tLevels = getLevelsFromFeature(activeNavTarget);
-        if (tLevels.includes(level)) {
-            _addFeatureCoordsToBounds(activeNavTarget, routePoints);
+        // Ha az érkezési pont ezen a szinten van, bevonjuk annak teljes kiterjedését is
+        if (activeNavTarget) {
+            const tB = String(activeNavTarget._buildingKey || (activeNavTarget.properties && activeNavTarget.properties._buildingKey) || '').toUpperCase();
+            const tLevels = getLevelsFromFeature(activeNavTarget);
+            if ((!targetB || !tB || tB === targetB) && tLevels.includes(String(level))) {
+                _addFeatureCoordsToBounds(activeNavTarget, routePoints);
+            }
         }
     }
 
@@ -7756,7 +7993,7 @@ function focusOnRouteSegment(level) {
     }
 
     const targetCam = typeof computeSafeRouteCamera === 'function'
-        ? computeSafeRouteCamera(validPoints, padding, { minZoom: 17.5, maxZoom: 19.8, isSegment: true })
+        ? computeSafeRouteCamera(validPoints, padding, { minZoom: isOutdoorFocus ? 14.5 : 17.5, maxZoom: isOutdoorFocus ? 18.5 : 19.8, isSegment: true })
         : null;
 
     if (targetCam) {
@@ -8019,10 +8256,15 @@ function clearRouteDataOnly(opts = {}) {
     _clearPoiMarkers();
     activePoiCategory = null;
     
+    const wasMulti = Boolean(_activeMultiBuildingRoute);
     activeRouteData = null;
+    _activeMultiBuildingRoute = null;
     activeNavSource = null;
     activeNavTarget = null;
     currentRoutePath = [];
+    if (wasMulti && typeof renderLevel === 'function' && geoJsonData) {
+        renderLevel(currentLevel, false);
+    }
     
     if (!keepPanel) {
         const input = document.getElementById('search-input');
@@ -8938,6 +9180,43 @@ function makeMainEntranceEndpoint(buildingKey = currentBuildingKey) {
     };
 }
 
+function makeBuildingEndpoint(hit) {
+    if (!hit) return null;
+    const p = hit.properties || {};
+    const b = String(hit._buildingKey || p._buildingKey || p.code || p.key || p.ref || '').toUpperCase();
+    const bName = (typeof getBuildingName === 'function' && b) ? getBuildingName(b) : (p.name || `${b} épület`);
+    const hasIndoor = Boolean(p.hasIndoor === true || p.hasIndoor === 'true' || (typeof BUILDINGS !== 'undefined' && BUILDINGS[b]));
+    let lat, lng;
+    if (Array.isArray(p.center) && p.center.length >= 2) {
+        lng = p.center[0];
+        lat = p.center[1];
+    } else if (hit.geometry && hit.geometry.type === 'Point') {
+        lng = hit.geometry.coordinates[0];
+        lat = hit.geometry.coordinates[1];
+    } else if (hit.geometry && typeof turf !== 'undefined' && turf.centroid) {
+        try {
+            const c = turf.centroid(hit).geometry.coordinates;
+            lng = c[0];
+            lat = c[1];
+        } catch (e) {}
+    }
+    return {
+        kind: hasIndoor ? 'main_entrance' : 'outdoor',
+        type: hasIndoor ? 'main_entrance' : 'building',
+        id: `building:${b || hit.id || bName}`,
+        name: bName,
+        subTitle: typeof t === 'function' ? (t('common.campus_overview') || 'BME Kampusz') : 'BME Kampusz',
+        buildingKey: b,
+        level: '0',
+        lat,
+        lng,
+        feature: hit.geometry ? hit : null,
+        remote: null,
+        isCustomPin: false,
+        icon: 'apartment'
+    };
+}
+
 function makeRemoteEndpoint(hit) {
     if (!hit) return null;
     const p = hit.properties || {};
@@ -9138,10 +9417,16 @@ function buildRouteSummarySubtitle(itinerary, sourceFeature, targetFeature) {
     const steps = Array.isArray(itinerary) ? itinerary : [];
     let hasStairs = false;
     let hasElevator = false;
+    let hasService = false;
     let bridgeName = null;
+    let outdoorDist = 0;
 
     for (const s of steps) {
         if (!s) continue;
+        if (s.isService) hasService = true;
+        if (s.type === 'outdoor' || s.isOutdoor) {
+            outdoorDist += Number(s.dist) || 0;
+        }
         if (s.type === 'bridge') {
             if (!bridgeName) {
                 const m = typeof s.text === 'string' ? s.text.match(/a\(z\)\s+(.+)$/i) : null;
@@ -9159,6 +9444,13 @@ function buildRouteSummarySubtitle(itinerary, sourceFeature, targetFeature) {
         modePart = typeof t === 'function' ? t('nav_panel.via_elevator') : 'Lifttel';
     } else if (hasStairs) {
         modePart = typeof t === 'function' ? t('nav_panel.via_stairs') : 'Lépcsőn át';
+    }
+
+    if (outdoorDist > 0) {
+        const outPart = typeof t === 'function'
+            ? t('nav_panel.via_outdoor', { dist: outdoorDist })
+            : `Kültéren át (~${outdoorDist} m)`;
+        return modePart ? `${outPart} • ${modePart}` : outPart;
     }
 
     if (bridgeName) {
@@ -9199,6 +9491,10 @@ const NavPanel = {
 
     isActive() {
         return this.phase !== 'closed';
+    },
+
+    isPickingOnMap() {
+        return Boolean(this.isActive() && (this.activeField || this.pickHintVisible));
     },
 
     isEndpointFeature(feat) {
@@ -9536,7 +9832,13 @@ const NavPanel = {
         const curB = String(currentBuildingKey || '').toUpperCase();
         const sB = String(source.buildingKey || curB).toUpperCase();
         const tB = String(target.buildingKey || curB).toUpperCase();
-        if (sB !== tB || source.kind === 'remote' || target.kind === 'remote' || tB !== curB) {
+        const isOutdoorEp = (ep) => typeof isOutdoorOrNonIndoorEndpoint === 'function' && isOutdoorOrNonIndoorEndpoint(ep);
+        const needsMultiBuilding = (sB !== tB || source.kind === 'remote' || target.kind === 'remote' || tB !== curB || isOutdoorEp(source) || isOutdoorEp(target));
+        if (needsMultiBuilding) {
+            if (typeof startMultiBuildingNavigation === 'function') {
+                startMultiBuildingNavigation(source, target, { origin: 'navpanel' });
+                return;
+            }
             if (typeof clearRouteDataOnly === 'function') {
                 clearRouteDataOnly({ keepPanel: true });
             }
@@ -9559,24 +9861,33 @@ const NavPanel = {
         }
     },
 
-    onRouteRendered(sourceFeature, targetFeature, stats, itinerary) {
+    onRouteRendered(sourceFeature, targetFeature, stats, itinerary, opts = {}) {
         if (typeof IS_EMBED_MODE !== 'undefined' && IS_EMBED_MODE) return;
         this._buildingSwitchInProgress = false;
         this._bindEvents();
 
         const wasClosed = !this.isActive();
-        this.source = (!sourceFeature || isMainEntranceFeature(sourceFeature))
-            ? makeMainEntranceEndpoint(currentBuildingKey)
-            : toNavEndpoint(sourceFeature);
-        this.target = targetFeature ? toNavEndpoint(targetFeature) : this.target;
+        const isMultiBuilding = Boolean(opts && opts.isMultiBuilding);
+        if (!isMultiBuilding) {
+            this.source = (!sourceFeature || isMainEntranceFeature(sourceFeature))
+                ? makeMainEntranceEndpoint(currentBuildingKey)
+                : toNavEndpoint(sourceFeature);
+            this.target = targetFeature ? toNavEndpoint(targetFeature) : this.target;
+        }
         this.phase = 'routed';
         this.activeField = null;
         this.pickHintVisible = false;
         this.lastError = null;
         const viaText = buildRouteSummarySubtitle(itinerary, sourceFeature, targetFeature);
-        this.lastRoute = { stats, itinerary, sourceFeature, targetFeature, viaText };
-        this.routes = [{ id: 'primary', stats, itinerary, sourceFeature, targetFeature, viaText }];
-        this.selectedRouteIndex = 0;
+        if (opts && Array.isArray(opts.routes) && opts.routes.length > 0) {
+            this.routes = opts.routes;
+            this.selectedRouteIndex = 0;
+            this.lastRoute = opts.routes[0];
+        } else {
+            this.lastRoute = { stats, itinerary, sourceFeature, targetFeature, viaText };
+            this.routes = [{ id: 'primary', stats, itinerary, sourceFeature, targetFeature, viaText }];
+            this.selectedRouteIndex = 0;
+        }
         this.collapsed = typeof isDesktopSidePanel === 'function' ? !isDesktopSidePanel() : false;
 
         if (typeof document !== 'undefined' && document.body) {
@@ -9614,6 +9925,21 @@ const NavPanel = {
 
         if (this.activeField) {
             if (isBuilding) {
+                const isNonIndoorBuilding = p.hasIndoor === false || p.hasIndoor === 'false';
+                if (isNonIndoorBuilding && typeof makeBuildingEndpoint === 'function') {
+                    this.setEndpoint(this.activeField, makeBuildingEndpoint(feature));
+                    return true;
+                }
+                const bKey = String(p.key || p.code || p.ref || feature._buildingKey || '').toUpperCase();
+                if (bKey && typeof BUILDINGS !== 'undefined' && BUILDINGS[bKey] && typeof changeBuilding === 'function') {
+                    if (bKey !== String(currentBuildingKey || '').toUpperCase()) {
+                        this.pickHintVisible = true;
+                        this._hideDropdown();
+                        changeBuilding(bKey, null, null, false, false);
+                        this.render();
+                        return true;
+                    }
+                }
                 if (typeof showToast === 'function') {
                     showToast(typeof t === 'function' ? t('nav_panel.toast_pick_room') : 'Válassz egy termet vagy pontot az épületen belül');
                 }
@@ -9699,6 +10025,13 @@ const NavPanel = {
         this.selectedRouteIndex = index;
         const r = this.routes[index];
         this.lastRoute = r;
+        if (r && Array.isArray(r.pathKeys) && r.pathKeys.length > 0) {
+            currentRoutePath = r.pathKeys;
+            if (_activeMultiBuildingRoute) _activeMultiBuildingRoute.selectedIndex = index;
+            if (typeof drawRoute === 'function') {
+                drawRoute(r.pathKeys, r.sourceFeature, r.targetFeature, { isMultiBuilding: Boolean(r.isMultiBuilding) });
+            }
+        }
         if (r && typeof updateSheetForNavigation === 'function') {
             updateSheetForNavigation(r.targetFeature, r.stats, r.itinerary, r.sourceFeature, { silent: true, _fromSelectRoute: true });
         }
@@ -10007,6 +10340,11 @@ const NavPanel = {
     _pickSearchHit(hit) {
         if (!hit) return;
         if (hit._isBuilding) {
+            const ep = typeof makeBuildingEndpoint === 'function' ? makeBuildingEndpoint(hit) : null;
+            if (ep) {
+                this.setEndpoint(this.activeField, ep);
+                return;
+            }
             if (typeof showToast === 'function') {
                 showToast(typeof t === 'function' ? t('nav_panel.toast_pick_room') : 'Válassz egy termet vagy pontot az épületen belül');
             }
@@ -11774,9 +12112,8 @@ function calculateRouteStats(pathKeys) {
     let activeElevator = false; // Állapotjelző a folyamatos lifthasználat (több emelet megtétele) nyomon követésére
 
     pathKeys.forEach(key => {
-        // A csomópont kulcsának felbontása földrajzi koordinátákra és emeletszintre
-        const parts = key.split(',');
-        const current = { lat: parseFloat(parts[0]), lon: parseFloat(parts[1]), level: parts[2] };
+        // A csomópont kulcsának felbontása földrajzi koordinátákra, épületre és emeletszintre
+        const current = parseScopedKey(key);
         
         if (prev) {
             // --- 1. TÁVOLSÁG KISZÁMÍTÁSA ---
@@ -11785,28 +12122,25 @@ function calculateRouteStats(pathKeys) {
             totalDist += d;
             
             // --- 2. IDŐSZÜKSÉGLET KISZÁMÍTÁSA ---
-            if (prev.level === current.level) {
-                // Azonos szinten történő haladás (séta)
+            const isIndoorLevelChange = (prev.level !== current.level) &&
+                (prev.building === current.building) &&
+                (prev.building !== 'OUTDOOR');
+
+            if (!isIndoorLevelChange) {
+                // Azonos szinten, kültéren, vagy épület ki-/belépésnél történő haladás
                 totalTime += (d / WALK_SPEED);
                 activeElevator = false; // A lifthasználat megszakadt
             } else {
-                // Szintváltás esete
-                // Detektáljuk, hogy a szintváltás lifttel vagy lépcsővel történik-e.
-                // Heurisztika: Mivel a liftakna geometriailag egy pontban helyezkedik el a térképen,
-                // a minimális vízszintes elmozdulás lifthasználatra utal.
+                // Szintváltás esete (azonos épületen belül)
                 const hDist = d;
                 
                 if (hDist < 5.0) { 
-                    // Lift (vagy csigalépcső) detektálása
-                    // A várakozási és beszállási időt csak a beszálláskor (egyszer) adjuk hozzá
                     if (!activeElevator) {
                             totalTime += ELEVATOR_WAIT;
                             activeElevator = true;
                     }
-                    // Maga az utazási idő a lifttel (emeletenként hozzávetőlegesen 10 másodperc)
                     totalTime += 10; 
                 } else {
-                    // Lépcső detektálása (a lépcsőfokok miatti jelentősebb vízszintes elmozdulás alapján)
                     activeElevator = false;
                     totalTime += STAIRS_PENALTY;
                 }
@@ -12173,6 +12507,1237 @@ function runDijkstra(startKey, endKey) {
     return null;
 }
 
+// === MULTI-BUILDING & OUTDOOR ROUTING ENGINE (#2) ===
+
+const EXCLUDED_ENTRANCE_TYPES = new Set(['emergency', 'delivery', 'exit', 'shop']);
+
+/**
+ * Eldönti, hogy egy végpont kültéri / nem-beltéri pont-e (pl. hasIndoor:false épület, kültéri pin, jövőbeli POI).
+ * @param {Object|null} endpoint
+ * @returns {boolean}
+ */
+function isOutdoorOrNonIndoorEndpoint(endpoint) {
+    if (!endpoint) return false;
+    if (endpoint.kind === 'outdoor') return true;
+    const bKey = String(endpoint.buildingKey || '').toUpperCase();
+    const hasIndoorBuilding = Boolean(bKey && typeof BUILDINGS !== 'undefined' && BUILDINGS[bKey]);
+    if (!hasIndoorBuilding) return true;
+    if (endpoint.type === 'building') return true;
+    if (endpoint.isCustomPin && endpoint.feature && endpoint.feature.properties && endpoint.feature.properties._isOutdoorPin) return true;
+    return false;
+}
+
+/**
+ * Gyors síkbeli vetítés (lat, lon) pontból egy (lat1, lon1)-(lat2, lon2) szakaszra.
+ * @returns {{ lat: number, lon: number, dist: number, t: number }}
+ */
+function _projectPointToSegmentMeters(lat, lon, lat1, lon1, lat2, lon2) {
+    const cosLat = Math.cos(((lat + lat1 + lat2) / 3) * (Math.PI / 180));
+    const scaleY = 111139;
+    const scaleX = 111139 * cosLat;
+    const ax = (lon1 - lon) * scaleX;
+    const ay = (lat1 - lat) * scaleY;
+    const bx = (lon2 - lon) * scaleX;
+    const by = (lat2 - lat) * scaleY;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    let t = 0;
+    if (lenSq > 1e-12) {
+        t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq));
+    }
+    const px = ax + t * dx;
+    const py = ay + t * dy;
+    const projLat = lat1 + t * (lat2 - lat1);
+    const projLon = lon1 + t * (lon2 - lon1);
+    return { lat: projLat, lon: projLon, dist: Math.sqrt(px * px + py * py), t };
+}
+
+/**
+ * Kigyűjti egy épület érvényes (nem vészkijárat, nem szerviz) bejáratait.
+ * FONTOS: NEM szűr `level` alapján (pl. K főbejárat level=1, E híd-bejárat level=2).
+ * @param {Object} geoJson
+ * @param {string} buildingKey
+ * @param {string} [elevatorMode='balanced']
+ * @returns {Array<Object>}
+ */
+function extractValidEntrances(geoJson, buildingKey, elevatorMode = 'balanced') {
+    if (!geoJson || !Array.isArray(geoJson.features)) return [];
+    const byCoord = new Map();
+
+    for (const f of geoJson.features) {
+        if (!f || !f.geometry || f.geometry.type !== 'Point' || !f.properties) continue;
+        const p = f.properties;
+        if (!p.entrance) continue;
+        const entType = String(p.entrance).trim().toLowerCase();
+        if (!entType || EXCLUDED_ENTRANCE_TYPES.has(entType)) continue;
+        const acc = p.access ? String(p.access).trim().toLowerCase() : '';
+        if (acc === 'no' || acc === 'private') continue;
+        if (p.locked === 'yes') continue;
+
+        const lon = f.geometry.coordinates[0];
+        const lat = f.geometry.coordinates[1];
+        if (typeof lat !== 'number' || typeof lon !== 'number' || isNaN(lat) || isNaN(lon)) continue;
+
+        const lvls = (typeof getLevelsFromFeature === 'function') ? getLevelsFromFeature(f) : [];
+        const level = (lvls && lvls.length > 0) ? String(lvls[0]) : (p.level !== undefined ? String(p.level).split(';')[0].trim() : '0');
+        const isMain = entType === 'main';
+        const isService = entType === 'service';
+        const isWheelchair = p.wheelchair === 'yes';
+        const coordKey = `${lat.toFixed(6)},${lon.toFixed(6)},${level}`;
+
+        const candidate = {
+            id: f._originalId || p.osm_id || p.id || f.id || coordKey,
+            lat,
+            lon,
+            level,
+            entranceType: entType,
+            isMain,
+            isService,
+            wheelchair: isWheelchair,
+            name: p.name || '',
+            properties: p
+        };
+
+        const existing = byCoord.get(coordKey);
+        if (!existing) {
+            byCoord.set(coordKey, candidate);
+        } else if ((candidate.isMain && !existing.isMain) || (candidate.wheelchair && !existing.wheelchair)) {
+            byCoord.set(coordKey, candidate);
+        }
+    }
+
+    const allValid = Array.from(byCoord.values());
+    if (elevatorMode === 'wheelchair') {
+        const accessible = allValid.filter(e => e.wheelchair);
+        if (accessible.length > 0) return accessible;
+    }
+    return allValid;
+}
+
+/**
+ * Felépíti (és cache-eli) egy adott épület névterezett beltéri navigációs gráfját.
+ * @param {string} buildingKey
+ * @param {Object} geoJson
+ * @param {string} [elevatorMode='balanced']
+ */
+function buildBuildingRoutingGraph(buildingKey, geoJson, elevatorMode = 'balanced') {
+    const bKey = String(buildingKey || '').toUpperCase();
+    const cacheKey = `${bKey}_${elevatorMode}`;
+    if (_buildingGraphCache.has(cacheKey)) {
+        return _buildingGraphCache.get(cacheKey);
+    }
+
+    const graph = new Map();
+    const doorNodes = new Set();
+    const corridorsByLevel = new Map();
+
+    let stairsPenalty = 5.0;
+    let elevatorWeight = 0.5;
+    let elevatorBoardingCost = 20.0;
+
+    switch (elevatorMode) {
+        case 'stairs':
+            stairsPenalty = 1.0;
+            elevatorBoardingCost = 500.0;
+            break;
+        case 'balanced':
+            stairsPenalty = 1.5;
+            elevatorBoardingCost = 30.0;
+            break;
+        case 'elevator':
+            stairsPenalty = 10.0;
+            elevatorBoardingCost = 0.0;
+            break;
+        case 'wheelchair':
+            stairsPenalty = 9999.0;
+            elevatorBoardingCost = 0.0;
+            break;
+    }
+
+    const addEdge = (n1, n2, type, edgeMeta = null) => {
+        let dist = fastDistMeters(n1.lat, n1.lon, n2.lat, n2.lon);
+        if (type === 'stairs_inter') dist = Math.max(dist, 4.0) * stairsPenalty;
+        else if (type === 'elevator') dist = Math.max(dist, 1.0) * elevatorWeight;
+        else dist = Math.max(dist, 0.1);
+
+        const k1 = toScopedKey(bKey, n1.lat, n1.lon, n1.level);
+        const k2 = toScopedKey(bKey, n2.lat, n2.lon, n2.level);
+        if (k1 === k2) return;
+
+        if (!graph.has(k1)) graph.set(k1, []);
+        if (!graph.has(k2)) graph.set(k2, []);
+
+        const e1 = { key: k2, dist, lat: n2.lat, lon: n2.lon, level: n2.level, building: bKey };
+        const e2 = { key: k1, dist, lat: n1.lat, lon: n1.lon, level: n1.level, building: bKey };
+        if (edgeMeta) {
+            Object.assign(e1, edgeMeta);
+            Object.assign(e2, edgeMeta);
+        }
+        graph.get(k1).push(e1);
+        graph.get(k2).push(e2);
+    };
+
+    const features = (geoJson && Array.isArray(geoJson.features)) ? geoJson.features : [];
+    const elevators = [];
+    const verticalStairs = [];
+
+    for (const f of features) {
+        if (!f || !f.properties || !f.geometry) continue;
+        const p = f.properties;
+
+        if ((p.entrance || p.door) && f.geometry.type === 'Point') {
+            const lvls = getLevelsFromFeature(f);
+            const lvl = lvls[0] || '0';
+            doorNodes.add(toScopedKey(bKey, f.geometry.coordinates[1], f.geometry.coordinates[0], lvl));
+        }
+
+        if (p.highway === 'elevator' || p.room === 'elevator') {
+            elevators.push(f);
+        }
+        if ((p.room === 'stairs' || p.indoor === 'staircase' || p.room === 'staircase') &&
+            (f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon')) {
+            verticalStairs.push(f);
+        }
+
+        if (p.highway === 'corridor' && f.geometry.type === 'LineString') {
+            const level = getLevelsFromFeature(f)[0] || '0';
+            const coords = f.geometry.coordinates;
+            const isBridge = (p.bridge === 'yes' || p.indoor === 'bridge' || (p.name && /híd|bridge/i.test(p.name)));
+            const edgeMeta = isBridge ? { isBridge: true, bridgeName: p.name || '' } : null;
+            if (!corridorsByLevel.has(level)) corridorsByLevel.set(level, []);
+            corridorsByLevel.get(level).push({ coords, edgeMeta });
+
+            for (let i = 0; i < coords.length - 1; i++) {
+                addEdge(
+                    { lat: coords[i][1], lon: coords[i][0], level },
+                    { lat: coords[i + 1][1], lon: coords[i + 1][0], level },
+                    isBridge ? 'bridge' : 'walk',
+                    edgeMeta
+                );
+            }
+        }
+
+        if (p.highway === 'steps' && f.geometry.type === 'LineString') {
+            const levels = getLevelsFromFeature(f);
+            if (levels.length > 0) {
+                const minL = levels[0];
+                const maxL = levels[levels.length - 1];
+                const coords = f.geometry.coordinates;
+                if (minL === maxL) {
+                    for (let i = 0; i < coords.length - 1; i++) {
+                        addEdge(
+                            { lat: coords[i][1], lon: coords[i][0], level: minL },
+                            { lat: coords[i + 1][1], lon: coords[i + 1][0], level: minL },
+                            'walk'
+                        );
+                    }
+                } else if (elevatorMode !== 'wheelchair') {
+                    const startP = { lat: coords[0][1], lon: coords[0][0] };
+                    const endP = { lat: coords[coords.length - 1][1], lon: coords[coords.length - 1][0] };
+                    addEdge({ ...startP, level: minL }, { ...endP, level: maxL }, 'stairs_inter');
+                    addEdge({ ...startP, level: maxL }, { ...endP, level: minL }, 'stairs_inter');
+                }
+            }
+        }
+    }
+
+    const connectShaft = (levels, lat, lon, boardingCost, isVirtualStair) => {
+        for (const lvl of levels) {
+            const corrs = corridorsByLevel.get(lvl) || [];
+            let bestDist = Infinity;
+            let bestProj = null;
+            for (const c of corrs) {
+                for (let i = 0; i < c.coords.length - 1; i++) {
+                    const proj = _projectPointToSegmentMeters(
+                        lat, lon,
+                        c.coords[i][1], c.coords[i][0],
+                        c.coords[i + 1][1], c.coords[i + 1][0]
+                    );
+                    if (proj.dist < bestDist && proj.dist < 50.0) {
+                        bestDist = proj.dist;
+                        bestProj = { ...proj, p1: c.coords[i], p2: c.coords[i + 1], edgeMeta: c.edgeMeta };
+                    }
+                }
+            }
+            if (bestProj) {
+                const dist = isVirtualStair ? 1.0 : fastDistMeters(lat, lon, bestProj.lat, bestProj.lon);
+                const finalDist = dist + boardingCost;
+                const kShaft = toScopedKey(bKey, lat, lon, lvl);
+                const kCorr = toScopedKey(bKey, bestProj.lat, bestProj.lon, lvl);
+                if (!graph.has(kShaft)) graph.set(kShaft, []);
+                if (!graph.has(kCorr)) {
+                    graph.set(kCorr, []);
+                    const kA = toScopedKey(bKey, bestProj.p1[1], bestProj.p1[0], lvl);
+                    const kB = toScopedKey(bKey, bestProj.p2[1], bestProj.p2[0], lvl);
+                    const dA = Math.max(fastDistMeters(bestProj.lat, bestProj.lon, bestProj.p1[1], bestProj.p1[0]), 0.1);
+                    const dB = Math.max(fastDistMeters(bestProj.lat, bestProj.lon, bestProj.p2[1], bestProj.p2[0]), 0.1);
+                    if (graph.has(kA)) {
+                        graph.get(kCorr).push({ key: kA, dist: dA, lat: bestProj.p1[1], lon: bestProj.p1[0], level: lvl, building: bKey });
+                        graph.get(kA).push({ key: kCorr, dist: dA, lat: bestProj.lat, lon: bestProj.lon, level: lvl, building: bKey });
+                    }
+                    if (graph.has(kB)) {
+                        graph.get(kCorr).push({ key: kB, dist: dB, lat: bestProj.p2[1], lon: bestProj.p2[0], level: lvl, building: bKey });
+                        graph.get(kB).push({ key: kCorr, dist: dB, lat: bestProj.lat, lon: bestProj.lon, level: lvl, building: bKey });
+                    }
+                }
+                graph.get(kShaft).push({ key: kCorr, dist: finalDist, lat: bestProj.lat, lon: bestProj.lon, level: lvl, building: bKey });
+                graph.get(kCorr).push({ key: kShaft, dist: finalDist, lat, lon, level: lvl, building: bKey });
+            }
+        }
+    };
+
+    for (const f of elevators) {
+        const levels = getLevelsFromFeature(f);
+        if (levels.length < 2) continue;
+        const c = (f.geometry.type === 'Point') ? f.geometry.coordinates : turf.centroid(f).geometry.coordinates;
+        const liftLon = c[0], liftLat = c[1];
+        for (let i = 0; i < levels.length - 1; i++) {
+            addEdge({ lat: liftLat, lon: liftLon, level: levels[i] }, { lat: liftLat, lon: liftLon, level: levels[i + 1] }, 'elevator');
+        }
+        connectShaft(levels, liftLat, liftLon, elevatorBoardingCost, false);
+    }
+
+    if (elevatorMode !== 'wheelchair') {
+        for (const f of verticalStairs) {
+            const levels = getLevelsFromFeature(f);
+            if (levels.length < 2) continue;
+            const c = turf.centroid(f).geometry.coordinates;
+            const stairLon = c[0], stairLat = c[1];
+            for (let i = 0; i < levels.length - 1; i++) {
+                addEdge({ lat: stairLat, lon: stairLon, level: levels[i] }, { lat: stairLat, lon: stairLon, level: levels[i + 1] }, 'stairs_inter');
+            }
+            connectShaft(levels, stairLat, stairLon, 0, true);
+        }
+    }
+
+    const validEntrances = extractValidEntrances(geoJson, bKey, elevatorMode);
+    let mainEnt = validEntrances.find(e => e.isMain) || validEntrances[0] || null;
+
+    const result = { graph, doorNodes, corridorsByLevel, validEntrances, mainEntranceNode: mainEnt };
+    _buildingGraphCache.set(cacheKey, result);
+    return result;
+}
+
+/**
+ * Felépíti (és cache-eli) a kampusz kültéri gyalogos úthálózat gráfját.
+ * @param {Object} pathsGeoJson
+ * @param {string} [elevatorMode='balanced']
+ */
+function buildOutdoorRoutingGraph(pathsGeoJson, elevatorMode = 'balanced') {
+    const cacheKey = String(elevatorMode || 'balanced');
+    if (_outdoorGraphCache.has(cacheKey)) {
+        return _outdoorGraphCache.get(cacheKey);
+    }
+
+    const graph = new Map();
+    const segments = [];
+    const features = (pathsGeoJson && Array.isArray(pathsGeoJson.features)) ? pathsGeoJson.features : [];
+
+    for (const f of features) {
+        if (!f || !f.geometry || f.geometry.type !== 'LineString' || !Array.isArray(f.geometry.coordinates)) continue;
+        const p = f.properties || {};
+        const isSteps = p.st === 1 || p.hw === 'steps';
+        if (elevatorMode === 'wheelchair' && isSteps) continue;
+
+        let weightMult = 1.0;
+        if (isSteps) weightMult = 1.3;
+        else if (p.hw === 'service' || p.hw === 'residential' || p.hw === 'unclassified' || p.hw === 'cycleway') weightMult = 1.15;
+
+        const coords = f.geometry.coordinates;
+        for (let i = 0; i < coords.length - 1; i++) {
+            const lon1 = coords[i][0], lat1 = coords[i][1];
+            const lon2 = coords[i + 1][0], lat2 = coords[i + 1][1];
+            const k1 = toScopedKey('OUTDOOR', lat1, lon1, '0');
+            const k2 = toScopedKey('OUTDOOR', lat2, lon2, '0');
+            if (k1 === k2) continue;
+
+            const rawDist = Math.max(fastDistMeters(lat1, lon1, lat2, lon2), 0.1);
+            const dist = rawDist * weightMult;
+
+            if (!graph.has(k1)) graph.set(k1, []);
+            if (!graph.has(k2)) graph.set(k2, []);
+
+            const meta = { isOutdoor: true, isSteps, hw: p.hw || 'footway', roadName: p.name || '', building: 'OUTDOOR' };
+            graph.get(k1).push({ key: k2, dist, rawDist, lat: lat2, lon: lon2, level: '0', ...meta });
+            graph.get(k2).push({ key: k1, dist, rawDist, lat: lat1, lon: lon1, level: '0', ...meta });
+            segments.push({ lat1, lon1, lat2, lon2, k1, k2, weightMult, meta });
+        }
+    }
+
+    const result = { graph, segments };
+    _outdoorGraphCache.set(cacheKey, result);
+    return result;
+}
+
+/**
+ * Sekély másolatot készít több gráf összefűzéséhez (nem módosítja a cache-elt alapgráfokat).
+ */
+function _cloneGraphInto(sourceGraph, targetGraph) {
+    if (!sourceGraph) return;
+    for (const [k, edges] of sourceGraph.entries()) {
+        if (!targetGraph.has(k)) {
+            targetGraph.set(k, edges.slice());
+        } else {
+            const existing = targetGraph.get(k);
+            for (const e of edges) existing.push(e);
+        }
+    }
+}
+
+/**
+ * Beilleszt egy pontot egy beltéri épület folyosóhálózatába a kompozit gráfban.
+ */
+function _snapPointToBuildingCorridor(lat, lon, level, buildingKey, buildingGraphData, compositeGraph, maxDistMeters = 15.0) {
+    const bKey = String(buildingKey).toUpperCase();
+    const exactKey = toScopedKey(bKey, lat, lon, level);
+    if (compositeGraph.has(exactKey)) {
+        return { key: exactKey, lat, lon, level, dist: 0 };
+    }
+
+    const corrs = (buildingGraphData && buildingGraphData.corridorsByLevel)
+        ? (buildingGraphData.corridorsByLevel.get(String(level)) || [])
+        : [];
+
+    let bestDist = Infinity;
+    let bestProj = null;
+
+    for (const c of corrs) {
+        for (let i = 0; i < c.coords.length - 1; i++) {
+            const proj = _projectPointToSegmentMeters(
+                lat, lon,
+                c.coords[i][1], c.coords[i][0],
+                c.coords[i + 1][1], c.coords[i + 1][0]
+            );
+            if (proj.dist < bestDist && proj.dist <= maxDistMeters) {
+                bestDist = proj.dist;
+                bestProj = { ...proj, p1: c.coords[i], p2: c.coords[i + 1], edgeMeta: c.edgeMeta };
+            }
+        }
+    }
+
+    if (bestProj) {
+        const newKey = toScopedKey(bKey, bestProj.lat, bestProj.lon, level);
+        if (!compositeGraph.has(newKey)) {
+            compositeGraph.set(newKey, []);
+            const k1 = toScopedKey(bKey, bestProj.p1[1], bestProj.p1[0], level);
+            const k2 = toScopedKey(bKey, bestProj.p2[1], bestProj.p2[0], level);
+            const d1 = Math.max(fastDistMeters(bestProj.lat, bestProj.lon, bestProj.p1[1], bestProj.p1[0]), 0.1);
+            const d2 = Math.max(fastDistMeters(bestProj.lat, bestProj.lon, bestProj.p2[1], bestProj.p2[0]), 0.1);
+            if (compositeGraph.has(k1)) {
+                const e1 = { key: k1, dist: d1, lat: bestProj.p1[1], lon: bestProj.p1[0], level, building: bKey };
+                const e2 = { key: newKey, dist: d1, lat: bestProj.lat, lon: bestProj.lon, level, building: bKey };
+                if (bestProj.edgeMeta) { Object.assign(e1, bestProj.edgeMeta); Object.assign(e2, bestProj.edgeMeta); }
+                compositeGraph.get(newKey).push(e1);
+                compositeGraph.get(k1).push(e2);
+            }
+            if (compositeGraph.has(k2)) {
+                const e1 = { key: k2, dist: d2, lat: bestProj.p2[1], lon: bestProj.p2[0], level, building: bKey };
+                const e2 = { key: newKey, dist: d2, lat: bestProj.lat, lon: bestProj.lon, level, building: bKey };
+                if (bestProj.edgeMeta) { Object.assign(e1, bestProj.edgeMeta); Object.assign(e2, bestProj.edgeMeta); }
+                compositeGraph.get(newKey).push(e1);
+                compositeGraph.get(k2).push(e2);
+            }
+        }
+        return { key: newKey, lat: bestProj.lat, lon: bestProj.lon, level, dist: bestDist };
+    }
+
+    // Fallback: legközelebbi meglévő csomópont az adott épület azonos szintjén
+    let nearDist = Infinity;
+    let nearNode = null;
+    const prefix = `${bKey}:`;
+    for (const k of compositeGraph.keys()) {
+        if (!k.startsWith(prefix)) continue;
+        const parsed = parseScopedKey(k);
+        if (parsed.level !== String(level)) continue;
+        const d = fastDistMeters(lat, lon, parsed.lat, parsed.lon);
+        if (d < nearDist && d <= Math.max(maxDistMeters * 2, 35.0)) {
+            nearDist = d;
+            nearNode = { key: k, lat: parsed.lat, lon: parsed.lon, level: parsed.level, dist: d };
+        }
+    }
+    return nearNode;
+}
+
+/**
+ * Beilleszt egy (lat, lon) pontot a kültéri úthálózat legközelebbi élére a kompozit gráfban.
+ */
+function snapPointToOutdoorGraph(lat, lon, outdoorGraphData, compositeGraph, maxDistMeters = 60.0) {
+    if (!outdoorGraphData || !Array.isArray(outdoorGraphData.segments)) return null;
+    const exactKey = toScopedKey('OUTDOOR', lat, lon, '0');
+    if (compositeGraph.has(exactKey)) {
+        return { key: exactKey, lat, lon, dist: 0 };
+    }
+
+    let bestDist = Infinity;
+    let bestSeg = null;
+    let bestProj = null;
+
+    for (const seg of outdoorGraphData.segments) {
+        const proj = _projectPointToSegmentMeters(lat, lon, seg.lat1, seg.lon1, seg.lat2, seg.lon2);
+        if (proj.dist < bestDist && proj.dist <= maxDistMeters) {
+            bestDist = proj.dist;
+            bestSeg = seg;
+            bestProj = proj;
+        }
+    }
+
+    if (!bestSeg || !bestProj) return null;
+
+    const newKey = toScopedKey('OUTDOOR', bestProj.lat, bestProj.lon, '0');
+    if (!compositeGraph.has(newKey)) {
+        compositeGraph.set(newKey, []);
+        const d1Raw = Math.max(fastDistMeters(bestProj.lat, bestProj.lon, bestSeg.lat1, bestSeg.lon1), 0.1);
+        const d2Raw = Math.max(fastDistMeters(bestProj.lat, bestProj.lon, bestSeg.lat2, bestSeg.lon2), 0.1);
+        const d1 = d1Raw * bestSeg.weightMult;
+        const d2 = d2Raw * bestSeg.weightMult;
+
+        if (compositeGraph.has(bestSeg.k1)) {
+            compositeGraph.get(newKey).push({ key: bestSeg.k1, dist: d1, rawDist: d1Raw, lat: bestSeg.lat1, lon: bestSeg.lon1, level: '0', ...bestSeg.meta });
+            compositeGraph.get(bestSeg.k1).push({ key: newKey, dist: d1, rawDist: d1Raw, lat: bestProj.lat, lon: bestProj.lon, level: '0', ...bestSeg.meta });
+        }
+        if (compositeGraph.has(bestSeg.k2)) {
+            compositeGraph.get(newKey).push({ key: bestSeg.k2, dist: d2, rawDist: d2Raw, lat: bestSeg.lat2, lon: bestSeg.lon2, level: '0', ...bestSeg.meta });
+            compositeGraph.get(bestSeg.k2).push({ key: newKey, dist: d2, rawDist: d2Raw, lat: bestProj.lat, lon: bestProj.lon, level: '0', ...bestSeg.meta });
+        }
+    }
+
+    return { key: newKey, lat: bestProj.lat, lon: bestProj.lon, dist: bestDist };
+}
+
+/**
+ * Összeköti egy beltéri épület összes érvényes bejáratát a kültéri hálózattal portál éleken keresztül.
+ * Első körben szigorú (3.5m) csatlakozást alkalmaz, így csak a ténylegesen kültéri úthoz/járdához
+ * kapcsolódó bejáratok (szinttől függetlenül: -1, 0, 1) kötődnek a földre, a levegőben lévő
+ * híd-bejáratok (pl. E 2. emelet, 6-7m-re a lenti járdától) viszont nem. Ha egy épületnél így
+ * egyetlen portál sem jönne létre, 25m-es fallbacket alkalmaz.
+ */
+function connectBuildingEntrancesToOutdoor(buildingKey, buildingGraphData, outdoorGraphData, compositeGraph) {
+    const bKey = String(buildingKey).toUpperCase();
+    if (!buildingGraphData || !Array.isArray(buildingGraphData.validEntrances)) return [];
+
+    const connectWithRadius = (outdoorSnapRadius) => {
+        const portals = [];
+        for (const ent of buildingGraphData.validEntrances) {
+            const indoorNode = _snapPointToBuildingCorridor(ent.lat, ent.lon, ent.level, bKey, buildingGraphData, compositeGraph, 15.0);
+            if (!indoorNode) continue;
+
+            const outdoorNode = snapPointToOutdoorGraph(ent.lat, ent.lon, outdoorGraphData, compositeGraph, outdoorSnapRadius);
+            if (!outdoorNode) continue;
+
+            const rawDist = Math.max(fastDistMeters(indoorNode.lat, indoorNode.lon, outdoorNode.lat, outdoorNode.lon), 1.0);
+            const servicePenalty = ent.isService ? 15.0 : 0.0;
+            const portalCost = Math.max(rawDist + 6.0 + servicePenalty - (ent.isMain ? 1.0 : 0.0), 1.0);
+            const portalId = `${bKey}:${ent.id}`;
+
+            const metaToOut = {
+                isPortal: true,
+                portalId,
+                portalDir: 'exit',
+                buildingKey: bKey,
+                entranceType: ent.entranceType,
+                isService: Boolean(ent.isService),
+                entranceName: ent.name || '',
+                entranceLevel: ent.level,
+                rawDist
+            };
+            const metaToIn = {
+                isPortal: true,
+                portalId,
+                portalDir: 'enter',
+                buildingKey: bKey,
+                entranceType: ent.entranceType,
+                isService: Boolean(ent.isService),
+                entranceName: ent.name || '',
+                entranceLevel: ent.level,
+                rawDist
+            };
+
+            if (!compositeGraph.has(indoorNode.key)) compositeGraph.set(indoorNode.key, []);
+            if (!compositeGraph.has(outdoorNode.key)) compositeGraph.set(outdoorNode.key, []);
+
+            compositeGraph.get(indoorNode.key).push({
+                key: outdoorNode.key, dist: portalCost, lat: outdoorNode.lat, lon: outdoorNode.lon, level: '0', building: 'OUTDOOR', ...metaToOut
+            });
+            compositeGraph.get(outdoorNode.key).push({
+                key: indoorNode.key, dist: portalCost, lat: indoorNode.lat, lon: indoorNode.lon, level: indoorNode.level, building: bKey, ...metaToIn
+            });
+
+            portals.push({ portalId, indoorKey: indoorNode.key, outdoorKey: outdoorNode.key, entrance: ent });
+        }
+        return portals;
+    };
+
+    const strictPortals = connectWithRadius(3.5);
+    return strictPortals.length > 0 ? strictPortals : connectWithRadius(25.0);
+}
+
+/**
+ * Megkeresi egy szoba ajtóit tetszőleges (nem csak a globális) épület GeoJSON-ban.
+ */
+function _getDoorsForRoomInGeoJson(roomFeature, geoJson) {
+    if (!roomFeature || !roomFeature.geometry || roomFeature.geometry.type === 'Point' || !geoJson || !Array.isArray(geoJson.features)) return [];
+    if (typeof turf === 'undefined') return [];
+    try {
+        const roomPoly = roomFeature.geometry.type === 'Polygon'
+            ? turf.polygon(roomFeature.geometry.coordinates)
+            : turf.multiPolygon(roomFeature.geometry.coordinates);
+        const roomLine = turf.polygonToLine(roomPoly);
+        if (!roomLine) return [];
+        const roomLevels = getLevelsFromFeature(roomFeature);
+        const doors = [];
+
+        for (const f of geoJson.features) {
+            if (!f || !f.geometry || f.geometry.type !== 'Point' || !f.properties) continue;
+            if (!f.properties.entrance && !f.properties.door) continue;
+            const dLvls = getLevelsFromFeature(f);
+            if (!roomLevels.some(l => dLvls.includes(l))) continue;
+            const pt = turf.point(f.geometry.coordinates);
+            let dist = Infinity;
+            if (roomLine.type === 'FeatureCollection') {
+                for (const lf of roomLine.features) {
+                    const d = turf.pointToLineDistance(pt, lf, { units: 'meters' });
+                    if (d < dist) dist = d;
+                }
+            } else {
+                dist = turf.pointToLineDistance(pt, roomLine, { units: 'meters' });
+            }
+            if (dist < 1.2) doors.push(f);
+        }
+        return doors;
+    } catch (e) {
+        return [];
+    }
+}
+
+/**
+ * Felold egy remote vagy helyi endpoint-hoz tartozó GeoJSON feature-t az adott épület adataiban.
+ */
+function resolveEndpointFeatureInBuilding(endpoint, buildingGeoJson, buildingKey) {
+    if (!endpoint) return null;
+    if (endpoint.feature && endpoint.feature.geometry) return endpoint.feature;
+    if (!buildingGeoJson || !Array.isArray(buildingGeoJson.features)) return null;
+
+    const hitId = endpoint.remote && endpoint.remote.hitId;
+    const autoTerm = endpoint.remote && endpoint.remote.autoTerm;
+    const lvl = (endpoint.remote && endpoint.remote.level) || endpoint.level || null;
+
+    if (hitId) {
+        const byId = buildingGeoJson.features.find(f => {
+            const origId = f._originalId || (f.properties && (f.properties.osm_id || f.properties.id));
+            return origId === hitId || String(origId) === String(hitId) || f.id === hitId || String(f.id) === String(hitId);
+        });
+        if (byId) return byId;
+    }
+
+    if (autoTerm) {
+        const clean = typeof normalizeRoomId === 'function' ? normalizeRoomId(autoTerm) : String(autoTerm).toLowerCase();
+        const byRef = buildingGeoJson.features.find(f => {
+            const p = f.properties || {};
+            if (lvl && !getLevelsFromFeature(f).includes(String(lvl))) return false;
+            const canon = (typeof getCanonicalRoomCode === 'function') ? getCanonicalRoomCode(p, buildingKey) : (p.ref || p.name);
+            const normCanon = typeof normalizeRoomId === 'function' ? normalizeRoomId(canon || '') : String(canon || '').toLowerCase();
+            const normRef = typeof normalizeRoomId === 'function' ? normalizeRoomId(p.ref || '') : String(p.ref || '').toLowerCase();
+            const normName = typeof normalizeRoomId === 'function' ? normalizeRoomId(p.name || '') : String(p.name || '').toLowerCase();
+            return (normCanon && normCanon === clean) || (normRef && normRef === clean) || (normName && normName === clean);
+        });
+        if (byRef) return byRef;
+    }
+    return null;
+}
+
+/**
+ * Csatlakoztat egy beltéri végpontot a kompozit gráfhoz.
+ */
+function attachIndoorEndpointToCompositeGraph(endpoint, buildingKey, buildingGeoJson, buildingGraphData, compositeGraph) {
+    const bKey = String(buildingKey).toUpperCase();
+
+    if (endpoint.kind === 'main_entrance') {
+        const mEnt = buildingGraphData.mainEntranceNode;
+        if (!mEnt) return null;
+        const node = _snapPointToBuildingCorridor(mEnt.lat, mEnt.lon, mEnt.level, bKey, buildingGraphData, compositeGraph, 15.0);
+        if (!node) return null;
+        const virtFeat = {
+            type: 'Feature',
+            id: `main_entrance_${bKey}`,
+            _buildingKey: bKey,
+            geometry: { type: 'Point', coordinates: [mEnt.lon, mEnt.lat] },
+            properties: {
+                name: endpoint.name || (typeof t === 'function' ? t('nav_panel.main_entrance') : 'Főbejárat'),
+                level: mEnt.level,
+                _isMainEntranceVirtual: true,
+                _buildingKey: bKey
+            }
+        };
+        return { keys: [node.key], feature: virtFeat, level: mEnt.level, buildingKey: bKey };
+    }
+
+    const feat = resolveEndpointFeatureInBuilding(endpoint, buildingGeoJson, bKey);
+    if (!feat || !feat.geometry) return null;
+
+    const fLevels = getLevelsFromFeature(feat);
+    const preferredLvl = (endpoint.level && fLevels.includes(String(endpoint.level))) ? String(endpoint.level) : (fLevels[0] || '0');
+    const keys = [];
+
+    const doors = _getDoorsForRoomInGeoJson(feat, buildingGeoJson);
+    for (const door of doors) {
+        const dLvls = getLevelsFromFeature(door);
+        const dl = dLvls.includes(preferredLvl) ? preferredLvl : (dLvls[0] || preferredLvl);
+        const node = _snapPointToBuildingCorridor(door.geometry.coordinates[1], door.geometry.coordinates[0], dl, bKey, buildingGraphData, compositeGraph, 8.0);
+        if (node && !keys.includes(node.key)) keys.push(node.key);
+    }
+
+    if (keys.length === 0) {
+        let lat, lon;
+        if (feat.geometry.type === 'Point') {
+            lon = feat.geometry.coordinates[0];
+            lat = feat.geometry.coordinates[1];
+        } else {
+            const c = turf.centroid(feat).geometry.coordinates;
+            lon = c[0];
+            lat = c[1];
+        }
+        const node = _snapPointToBuildingCorridor(lat, lon, preferredLvl, bKey, buildingGraphData, compositeGraph, 25.0);
+        if (node) keys.push(node.key);
+    }
+
+    if (keys.length === 0) return null;
+    feat._buildingKey = bKey;
+    return { keys, feature: feat, level: preferredLvl, buildingKey: bKey };
+}
+
+/**
+ * Csatlakoztat egy kültéri / nem-beltéri végpontot (hasIndoor:false épület, kültéri pin, jövőbeli POI) az OUTDOOR gráfhoz.
+ */
+function attachOutdoorEndpointToCompositeGraph(endpoint, outdoorGraphData, compositeGraph) {
+    let lat = endpoint.lat;
+    let lon = endpoint.lng;
+    let feat = endpoint.feature || null;
+    const bKey = String(endpoint.buildingKey || '').toUpperCase();
+
+    if (!feat && bKey && campusGeoJsonData && Array.isArray(campusGeoJsonData.features)) {
+        feat = campusGeoJsonData.features.find(f => {
+            const p = f.properties || {};
+            const code = String(p.code || p.key || '').toUpperCase();
+            return code === bKey;
+        }) || null;
+    }
+
+    const candidatePoints = [];
+    if (feat && feat.geometry) {
+        if (feat.geometry.type === 'Point') {
+            lon = feat.geometry.coordinates[0];
+            lat = feat.geometry.coordinates[1];
+            candidatePoints.push([lat, lon]);
+        } else if (feat.geometry.type === 'Polygon' || feat.geometry.type === 'MultiPolygon') {
+            // Épületkontúr esetén a perem csúcspontjaiból is mintavételezünk, hogy a legközelebbi utca/járda oldalra kössön rá
+            const rings = feat.geometry.type === 'Polygon'
+                ? [feat.geometry.coordinates[0]]
+                : feat.geometry.coordinates.map(poly => poly[0]);
+            for (const ring of rings) {
+                const step = Math.max(1, Math.floor(ring.length / 16));
+                for (let i = 0; i < ring.length; i += step) {
+                    candidatePoints.push([ring[i][1], ring[i][0]]);
+                }
+            }
+            if (feat.properties && Array.isArray(feat.properties.center)) {
+                lon = feat.properties.center[0];
+                lat = feat.properties.center[1];
+            } else if (typeof turf !== 'undefined') {
+                const c = turf.centroid(feat).geometry.coordinates;
+                lon = c[0];
+                lat = c[1];
+            }
+        }
+    }
+
+    if (candidatePoints.length === 0 && typeof lat === 'number' && typeof lon === 'number' && !isNaN(lat) && !isNaN(lon)) {
+        candidatePoints.push([lat, lon]);
+    }
+    if (candidatePoints.length === 0) return null;
+
+    // A legközelebbi kültéri csatlakozási pont(ok) megkeresése (max 2 különböző oldal nagyobb épületnél)
+    const snappedCandidates = [];
+    for (const [cLat, cLon] of candidatePoints) {
+        const s = snapPointToOutdoorGraph(cLat, cLon, outdoorGraphData, compositeGraph, 90.0);
+        if (s) snappedCandidates.push(s);
+    }
+    if (snappedCandidates.length === 0) return null;
+
+    snappedCandidates.sort((a, b) => a.dist - b.dist);
+    const keys = [];
+    for (const s of snappedCandidates) {
+        if (!keys.includes(s.key)) {
+            keys.push(s.key);
+            if (keys.length >= 3 || (keys.length >= 1 && s.dist > snappedCandidates[0].dist + 18)) break;
+        }
+    }
+
+    if (!feat) {
+        feat = {
+            type: 'Feature',
+            id: endpoint.id || `outdoor_${lat}_${lon}`,
+            geometry: { type: 'Point', coordinates: [lon, lat] },
+            properties: { name: endpoint.name || 'Kijelölt pont', _isOutdoorPin: true }
+        };
+    }
+
+    return { keys, feature: feat, level: '0', buildingKey: bKey || 'OUTDOOR', isOutdoor: true };
+}
+
+/**
+ * Multi-source, multi-target Dijkstra a kompozit (beltér + kültér) gráfon, opcionális él-büntetésekkel.
+ */
+function runCompositeDijkstra(compositeGraph, startKeys, endKeySet, doorNodesSet, edgePenalties = null) {
+    const distances = new Map();
+    const prev = new Map();
+    const prevEdge = new Map();
+    const heap = new MinHeap();
+    const visited = new Set();
+
+    const startKeySet = new Set(startKeys);
+    for (const sk of startKeys) {
+        distances.set(sk, 0);
+        heap.push({ key: sk, dist: 0 });
+    }
+
+    let loopCounter = 0;
+    const SAFETY_LIMIT = 150000;
+
+    while (heap.size > 0) {
+        loopCounter++;
+        if (loopCounter > SAFETY_LIMIT) break;
+
+        const node = heap.pop();
+        if (!node) break;
+        const { key: u, dist } = node;
+
+        if (endKeySet.has(u)) {
+            const path = [];
+            const edges = [];
+            let curr = u;
+            while (curr) {
+                path.push(curr);
+                const pe = prevEdge.get(curr);
+                if (pe) edges.push(pe);
+                curr = prev.get(curr);
+            }
+            path.reverse();
+            edges.reverse();
+            return { path, edges, distance: dist };
+        }
+
+        if (visited.has(u)) continue;
+        visited.add(u);
+
+        const neighbors = compositeGraph.get(u) || [];
+        for (const n of neighbors) {
+            if (!n.dist || isNaN(n.dist)) continue;
+            if (edgePenalties && edgePenalties.get('exclude:service') === Infinity && n.isService) continue;
+
+            let penalty = 0;
+            if (doorNodesSet && doorNodesSet.has(n.key) && !startKeySet.has(n.key) && !endKeySet.has(n.key) && !n.isPortal) {
+                penalty = 50.0;
+            }
+
+            let mult = 1.0;
+            if (edgePenalties) {
+                const ek = `${u}->${n.key}`;
+                const revEk = `${n.key}->${u}`;
+                if (edgePenalties.has(ek)) mult = Math.max(mult, edgePenalties.get(ek));
+                if (edgePenalties.has(revEk)) mult = Math.max(mult, edgePenalties.get(revEk));
+                if (n.portalId && edgePenalties.has(`portal:${n.portalId}`)) {
+                    mult = Math.max(mult, edgePenalties.get(`portal:${n.portalId}`));
+                }
+            }
+
+            const alt = dist + (n.dist * mult) + penalty;
+            const currentDist = distances.get(n.key) !== undefined ? distances.get(n.key) : Infinity;
+            if (alt < currentDist) {
+                distances.set(n.key, alt);
+                prev.set(n.key, u);
+                prevEdge.set(n.key, { from: u, to: n.key, ...n });
+                heap.push({ key: n.key, dist: alt });
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Akár 3 értelmes alternatív útvonalat generál a kompozit gráfon (Yen-lite iteratív él-/portál-büntetéssel).
+ */
+function findMultiBuildingRoutes(compositeGraph, startKeys, endKeys, doorNodesSet, maxRoutes = 3) {
+    const endKeySet = new Set(endKeys);
+    const primary = runCompositeDijkstra(compositeGraph, startKeys, endKeySet, doorNodesSet, null);
+    if (!primary) return [];
+
+    const extractSignature = (res) => {
+        const portals = new Set();
+        const outdoorEdges = new Set();
+        let outdoorLen = 0;
+        for (const e of res.edges) {
+            if (e.isPortal && e.portalId) portals.add(e.portalId);
+            if (e.isOutdoor) {
+                const a = e.from < e.to ? `${e.from}|${e.to}` : `${e.to}|${e.from}`;
+                outdoorEdges.add(a);
+                outdoorLen += (e.rawDist || e.dist || 0);
+            }
+        }
+        return { portals, outdoorEdges, outdoorLen };
+    };
+
+    const accepted = [{ ...primary, sig: extractSignature(primary) }];
+    const penalties = new Map();
+
+    // Ha az 1. útvonal service (mellék) bejáratot használ, GARANTÁLTAN generálunk egy
+    // normál bejáratos (service-mentes) alternatív útvonalat is!
+    const primaryUsesService = primary.edges.some(e => e.isPortal && e.isService);
+    if (primaryUsesService && accepted.length < maxRoutes) {
+        const noServicePenalties = new Map([['exclude:service', Infinity]]);
+        const safeAlt = runCompositeDijkstra(compositeGraph, startKeys, endKeySet, doorNodesSet, noServicePenalties);
+        if (safeAlt && safeAlt.distance <= primary.distance * 2.5) {
+            accepted.push({ ...safeAlt, sig: extractSignature(safeAlt) });
+        }
+    }
+
+    for (let attempt = accepted.length; attempt < maxRoutes; attempt++) {
+        const last = accepted[accepted.length - 1];
+        for (const e of last.edges) {
+            if (e.isPortal && e.portalId) {
+                penalties.set(`portal:${e.portalId}`, (penalties.get(`portal:${e.portalId}`) || 1.0) * 2.5);
+            } else if (e.isOutdoor) {
+                const k = `${e.from}->${e.to}`;
+                penalties.set(k, (penalties.get(k) || 1.0) * 2.2);
+            }
+        }
+
+        const candidate = runCompositeDijkstra(compositeGraph, startKeys, endKeySet, doorNodesSet, penalties);
+        if (!candidate) break;
+
+        // Ne ajánljunk irreális kerülőt (max +35% költség az optimálishoz képest)
+        if (candidate.distance > primary.distance * 1.35) break;
+
+        const candSig = extractSignature(candidate);
+        let isDistinct = true;
+        for (const prevR of accepted) {
+            const samePortals = prevR.sig.portals.size === candSig.portals.size &&
+                Array.from(candSig.portals).every(p => prevR.sig.portals.has(p));
+            let sharedEdges = 0;
+            for (const oe of candSig.outdoorEdges) {
+                if (prevR.sig.outdoorEdges.has(oe)) sharedEdges++;
+            }
+            const overlap = candSig.outdoorEdges.size > 0 ? (sharedEdges / candSig.outdoorEdges.size) : 1.0;
+            if (samePortals && overlap >= 0.75) {
+                isDistinct = false;
+                break;
+            }
+        }
+
+        if (isDistinct) {
+            accepted.push({ ...candidate, sig: candSig });
+        } else {
+            break;
+        }
+    }
+
+    return accepted;
+}
+
+/**
+ * Itiner generálása multi-building / kültéri útvonalhoz (kilépés, kültéri séta, belépés + beltéri szintváltások).
+ */
+function generateMultiBuildingItinerary(routeResult, sourceEndpoint, targetEndpoint) {
+    const steps = [];
+    if (!routeResult || !Array.isArray(routeResult.path) || routeResult.path.length < 2) return steps;
+
+    const pathKeys = routeResult.path;
+    const edges = routeResult.edges || [];
+    let outdoorDistAccum = 0;
+    let outdoorActive = false;
+    let lastIndoorLevel = null;
+    let lastIndoorBuilding = null;
+
+    const flushOutdoor = (destBuildingName) => {
+        if (!outdoorActive) return;
+        const distRounded = Math.max(10, Math.round(outdoorDistAccum / 5) * 5);
+        const text = destBuildingName
+            ? (typeof t === 'function'
+                ? t('nav_panel.outdoor_walk', { target: destBuildingName, dist: distRounded })
+                : `Sétálj a(z) ${destBuildingName} felé (~${distRounded} m)`)
+            : (typeof t === 'function'
+                ? t('nav_panel.outdoor_walk_to_point', { dist: distRounded })
+                : `Kültéri séta (~${distRounded} m)`);
+        steps.push({
+            type: 'outdoor',
+            icon: 'directions_walk',
+            text,
+            level: '0',
+            building: 'OUTDOOR',
+            isOutdoor: true,
+            dist: distRounded
+        });
+        outdoorActive = false;
+        outdoorDistAccum = 0;
+    };
+
+    const firstParsed = parseScopedKey(pathKeys[0]);
+    if (firstParsed.building && firstParsed.building !== 'OUTDOOR') {
+        lastIndoorBuilding = firstParsed.building;
+        lastIndoorLevel = firstParsed.level;
+    }
+
+    for (let i = 0; i < edges.length; i++) {
+        const edge = edges[i];
+        const fromP = parseScopedKey(edge.from);
+        const toP = parseScopedKey(edge.to);
+
+        if (edge.isPortal) {
+            const bName = typeof getBuildingName === 'function' ? getBuildingName(edge.buildingKey) : `${edge.buildingKey} épület`;
+            const isSrv = Boolean(edge.isService);
+            const srvWarning = isSrv ? {
+                icon: 'warning',
+                text: typeof t === 'function'
+                    ? t('nav_panel.warning_service_entrance')
+                    : 'Mellékbejáratot használ, amely időszakosan zárva lehet.'
+            } : null;
+            if (edge.portalDir === 'exit') {
+                const text = typeof t === 'function'
+                    ? t('nav_panel.exit_building', { building: bName })
+                    : `Menj ki a(z) ${bName} épületből`;
+                steps.push({
+                    type: 'exit_building',
+                    icon: 'logout',
+                    text,
+                    level: edge.entranceLevel || fromP.level || '0',
+                    building: edge.buildingKey,
+                    isService: isSrv,
+                    warning: srvWarning
+                });
+                outdoorActive = true;
+                outdoorDistAccum = 0;
+            } else {
+                flushOutdoor(bName);
+                const text = typeof t === 'function'
+                    ? t('nav_panel.enter_building', { building: bName })
+                    : `Lépj be a(z) ${bName} épületbe`;
+                steps.push({
+                    type: 'enter_building',
+                    icon: 'login',
+                    text,
+                    level: edge.entranceLevel || toP.level || '0',
+                    building: edge.buildingKey,
+                    isService: isSrv,
+                    warning: srvWarning
+                });
+                lastIndoorBuilding = edge.buildingKey;
+                lastIndoorLevel = edge.entranceLevel || toP.level || '0';
+            }
+            continue;
+        }
+
+        if (edge.isOutdoor || toP.building === 'OUTDOOR') {
+            outdoorActive = true;
+            outdoorDistAccum += (edge.rawDist || fastDistMeters(fromP.lat, fromP.lon, toP.lat, toP.lon));
+            continue;
+        }
+
+        // Beltéri szintváltás (azonos épületen belül)
+        if (fromP.building === toP.building && fromP.building !== 'OUTDOOR' && fromP.level !== toP.level) {
+            const direction = parseFloat(toP.level) > parseFloat(fromP.level) ? 'FEL' : 'LE';
+            const hDist = fastDistMeters(fromP.lat, fromP.lon, toP.lat, toP.lon);
+            const moveType = hDist < 2.0 ? 'Lift' : 'Lépcső';
+            const icon = moveType === 'Lift' ? 'elevator' : 'stairs';
+            const lvlLabel = toP.level;
+            const isUp = direction === 'FEL';
+            const i18nKey = moveType === 'Lépcső'
+                ? (isUp ? 'nav.step_stairs_up' : 'nav.step_stairs_down')
+                : (isUp ? 'nav.step_elevator_up' : 'nav.step_elevator_down');
+            const baseText = (typeof t === 'function')
+                ? t(i18nKey, { level: lvlLabel })
+                : `${moveType} ${direction} a(z) ${lvlLabel}. szintre`;
+
+            const lastStep = steps[steps.length - 1];
+            if (lastStep && lastStep.type === 'transition' && lastStep.building === toP.building &&
+                lastStep.moveType === moveType && lastStep.direction === direction) {
+                lastStep.text = baseText;
+                lastStep.level = toP.level;
+            } else {
+                steps.push({
+                    type: 'transition',
+                    moveType,
+                    direction,
+                    text: baseText,
+                    icon,
+                    level: toP.level,
+                    building: toP.building
+                });
+            }
+            lastIndoorBuilding = toP.building;
+            lastIndoorLevel = toP.level;
+        }
+    }
+
+    if (outdoorActive) {
+        const dstName = targetEndpoint ? targetEndpoint.name : null;
+        flushOutdoor(dstName);
+    }
+
+    return steps;
+}
+
+/**
+ * Elindítja a több épületen átívelő / kültéri navigációt.
+ */
+async function startMultiBuildingNavigation(sourceEndpoint, targetEndpoint, opts = {}) {
+    const useNavPanelErrors = Boolean(
+        !(typeof IS_EMBED_MODE !== 'undefined' && IS_EMBED_MODE) &&
+        typeof NavPanel !== 'undefined' &&
+        (NavPanel.isActive() || (opts && opts.origin === 'navpanel'))
+    );
+
+    if (!sourceEndpoint || !targetEndpoint) return;
+
+    const pathsData = await ensureCampusPathsLoaded();
+    if (!pathsData || !Array.isArray(pathsData.features) || pathsData.features.length === 0) {
+        if (useNavPanelErrors) NavPanel.onRouteFailed('no_route');
+        else alert(typeof t === 'function' ? t('alerts.no_route') : 'Nincs útvonal!');
+        return;
+    }
+
+    const elevatorMode = (typeof APP_SETTINGS !== 'undefined' && APP_SETTINGS.elevatorMode) ? APP_SETTINGS.elevatorMode : 'balanced';
+    const srcOutdoor = isOutdoorOrNonIndoorEndpoint(sourceEndpoint);
+    const dstOutdoor = isOutdoorOrNonIndoorEndpoint(targetEndpoint);
+    const sB = srcOutdoor ? 'OUTDOOR' : String(sourceEndpoint.buildingKey || '').toUpperCase();
+    const tB = dstOutdoor ? 'OUTDOOR' : String(targetEndpoint.buildingKey || '').toUpperCase();
+
+    const buildingDataMap = new Map();
+    const buildingGraphMap = new Map();
+    const buildingsToLoad = new Set();
+    if (!srcOutdoor && sB) buildingsToLoad.add(sB);
+    if (!dstOutdoor && tB) buildingsToLoad.add(tB);
+
+    await Promise.all(Array.from(buildingsToLoad).map(async (bk) => {
+        const data = await ensureBuildingDataLoaded(bk);
+        if (data) {
+            buildingDataMap.set(bk, data);
+            buildingGraphMap.set(bk, buildBuildingRoutingGraph(bk, data, elevatorMode));
+        }
+    }));
+
+    const outdoorGraphData = buildOutdoorRoutingGraph(pathsData, elevatorMode);
+    const compositeGraph = new Map();
+    const combinedDoorNodes = new Set();
+
+    _cloneGraphInto(outdoorGraphData.graph, compositeGraph);
+
+    for (const [bk, bGraphData] of buildingGraphMap.entries()) {
+        _cloneGraphInto(bGraphData.graph, compositeGraph);
+        for (const dn of bGraphData.doorNodes) combinedDoorNodes.add(dn);
+        connectBuildingEntrancesToOutdoor(bk, bGraphData, outdoorGraphData, compositeGraph);
+    }
+
+    const srcAttached = srcOutdoor
+        ? attachOutdoorEndpointToCompositeGraph(sourceEndpoint, outdoorGraphData, compositeGraph)
+        : attachIndoorEndpointToCompositeGraph(sourceEndpoint, sB, buildingDataMap.get(sB), buildingGraphMap.get(sB), compositeGraph);
+
+    if (!srcAttached || !srcAttached.keys.length) {
+        if (useNavPanelErrors) NavPanel.onRouteFailed(sourceEndpoint.isCustomPin ? 'too_far' : 'no_start');
+        else alert(typeof t === 'function' ? t('alerts.no_start_point') : 'Nem található start útvonalpont!');
+        return;
+    }
+
+    const dstAttached = dstOutdoor
+        ? attachOutdoorEndpointToCompositeGraph(targetEndpoint, outdoorGraphData, compositeGraph)
+        : attachIndoorEndpointToCompositeGraph(targetEndpoint, tB, buildingDataMap.get(tB), buildingGraphMap.get(tB), compositeGraph);
+
+    if (!dstAttached || !dstAttached.keys.length) {
+        if (useNavPanelErrors) NavPanel.onRouteFailed(targetEndpoint.isCustomPin ? 'too_far' : 'no_target');
+        else alert(typeof t === 'function' ? t('alerts.no_target_point') : 'Nem található cél útvonalpont!');
+        return;
+    }
+
+    const rawRoutes = findMultiBuildingRoutes(compositeGraph, srcAttached.keys, dstAttached.keys, combinedDoorNodes, 3);
+    if (!rawRoutes || rawRoutes.length === 0) {
+        if (useNavPanelErrors) NavPanel.onRouteFailed('no_route');
+        else alert(typeof t === 'function' ? t('alerts.no_route') : 'Nincs útvonal!');
+        return;
+    }
+
+    _clearPoiMarkers();
+    activePoiCategory = null;
+    if (typeof resetNearbyMenu === 'function') resetNearbyMenu();
+
+    const builtRoutes = rawRoutes.map((rr, idx) => {
+        const stats = calculateRouteStats(rr.path);
+        const itinerary = generateMultiBuildingItinerary(rr, sourceEndpoint, targetEndpoint);
+        const viaText = buildRouteSummarySubtitle(itinerary, srcAttached.feature, dstAttached.feature);
+        return {
+            id: idx === 0 ? 'primary' : `alt_${idx}`,
+            pathKeys: rr.path,
+            edges: rr.edges,
+            stats,
+            itinerary,
+            warnings: [],
+            sourceFeature: srcAttached.feature,
+            targetFeature: dstAttached.feature,
+            sourceEndpoint,
+            targetEndpoint,
+            viaText,
+            isMultiBuilding: true
+        };
+    });
+
+    const primary = builtRoutes[0];
+    const buildingLevels = {};
+    if (sB && sB !== 'OUTDOOR') buildingLevels[sB] = String(srcAttached.level || '0');
+    if (tB && tB !== 'OUTDOOR') buildingLevels[tB] = String(dstAttached.level || '0');
+
+    _activeMultiBuildingRoute = {
+        isMultiBuilding: true,
+        routes: builtRoutes,
+        selectedIndex: 0,
+        sourceEndpoint,
+        targetEndpoint,
+        startBuilding: sB,
+        endBuilding: tB,
+        buildingLevels
+    };
+
+    activeRouteData = {
+        start: srcAttached.feature,
+        end: dstAttached.feature,
+        isMultiBuilding: true,
+        sourceBuilding: sB,
+        targetBuilding: tB,
+        sourceEndpoint,
+        targetEndpoint
+    };
+
+    activeNavSource = srcAttached.feature;
+    activeNavTarget = dstAttached.feature;
+    currentRoutePath = primary.pathKeys;
+
+    drawRoute(primary.pathKeys, srcAttached.feature, dstAttached.feature, { isMultiBuilding: true });
+    if (typeof renderLevel === 'function' && geoJsonData) {
+        renderLevel(currentLevel, false);
+    }
+
+    if (IS_EMBED_MODE) {
+        updateEmbedForNavigation(dstAttached.feature, primary.stats, srcAttached.feature);
+    } else {
+        if (typeof NavPanel !== 'undefined') {
+            NavPanel.routes = builtRoutes;
+            NavPanel.selectedRouteIndex = 0;
+        }
+        updateSheetForNavigation(dstAttached.feature, primary.stats, primary.itinerary, srcAttached.feature, {
+            isMultiBuilding: true,
+            routes: builtRoutes
+        });
+        collapseToPeek();
+    }
+}
+
 // === ÚTVONAL ELEMZŐ (Lépcső/Lift Ikonokhoz) ===
 
 /**
@@ -12251,8 +13816,8 @@ function getVerticalMarkers(path) {
         const curr = path[i];
         const next = path[i+1];
 
-        // Szintváltás detektálása az aktuális és a következő csomópont között
-        if (curr.level !== next.level) {
+        // Szintváltás detektálása az aktuális és a következő csomópont között (csak azonos beltéri épületben)
+        if (curr.level !== next.level && curr.building === next.building && curr.building !== 'OUTDOOR') {
             
             // Meghatározzuk a szintváltás kiinduló típusát (lift vagy lépcső)
             const currentType = detectSegmentType(curr, next);
@@ -12306,6 +13871,7 @@ function getVerticalMarkers(path) {
                     lat: curr.lat,
                     lon: curr.lon,
                     level: curr.level,
+                    building: curr.building || null,
                     type: currentType,        // 'elevator' vagy 'stairs' (meghatározza a marker alapikonját)
                     targetLabel: displayLevel, // A megcélzott emelet (pl. "2.")
                     icon: iconArrow           // Az irányt jelző (fel/le) kiegészítő ikon
@@ -12515,21 +14081,20 @@ function computeSafeRouteCamera(points, customPadding = null, options = {}) {
  * @param {Object|null} [sourceFeature=null] - Opcionális kiindulási objektum (terem/hely).
  * @param {Object|null} [targetFeature=null] - Opcionális érkezési objektum (terem/hely).
  */
-function drawRoute(pathKeys, sourceFeature = null, targetFeature = null) {
+function drawRoute(pathKeys, sourceFeature = null, targetFeature = null, opts = {}) {
     _clearRouteMarkers();
     _clearArrowMarkers();
     
     const latlngs = [];
     const routeFeatures = [];
     const boundsPoints = [];
+    const isMultiBuilding = Boolean((opts && opts.isMultiBuilding) || (_activeMultiBuildingRoute && _activeMultiBuildingRoute.isMultiBuilding));
 
     // 1. Útvonal pontjainak regisztrálása
     pathKeys.forEach(k => {
-        const parts = k.split(',');
-        const lat = parseFloat(parts[0]);
-        const lon = parseFloat(parts[1]);
-        latlngs.push({ lat: lat, lon: lon, level: parts[2] });
-        boundsPoints.push([lon, lat]); 
+        const parsed = parseScopedKey(k);
+        latlngs.push({ lat: parsed.lat, lon: parsed.lon, level: parsed.level, building: parsed.building });
+        boundsPoints.push([parsed.lon, parsed.lat]); 
     });
 
     // 2. Kiindulási objektum (terem / POI / bejárat) teljes bevonása a kameranézetbe
@@ -12549,7 +14114,9 @@ function drawRoute(pathKeys, sourceFeature = null, targetFeature = null) {
     for (let i = 0; i < latlngs.length - 1; i++) {
         const p1 = latlngs[i]; 
         const p2 = latlngs[i+1];
-        const isStairs = p1.level !== p2.level;
+        const isOutdoorSeg = p1.building === 'OUTDOOR' || p2.building === 'OUTDOOR';
+        const isStairs = !isOutdoorSeg && p1.building === p2.building && p1.level !== p2.level;
+        const segBuilding = isOutdoorSeg ? 'OUTDOOR' : (p1.building || currentBuildingKey);
         
         routeFeatures.push({
             type: 'Feature',
@@ -12558,8 +14125,9 @@ function drawRoute(pathKeys, sourceFeature = null, targetFeature = null) {
                 coordinates: [[p1.lon, p1.lat], [p2.lon, p2.lat]]
             },
             properties: {
-                routeType: isStairs ? 'transit' : 'walk',
-                level: p1.level,
+                routeType: isOutdoorSeg ? 'outdoor' : (isStairs ? 'transit' : 'walk'),
+                level: isOutdoorSeg ? '0' : p1.level,
+                building: segBuilding,
                 levels: isStairs ? [p1.level, p2.level] : null
             }
         });
@@ -12575,6 +14143,7 @@ function drawRoute(pathKeys, sourceFeature = null, targetFeature = null) {
         const el = document.createElement('div');
         el.className = 'nav-marker-container';
         el.dataset.level = vm.level;
+        if (vm.building) el.dataset.building = vm.building;
 
         if (vm.type === 'elevator') {
             el.innerHTML = `<div class="nav-badge-elevator"><span>${vm.targetLabel}</span></div>`;
@@ -12588,14 +14157,14 @@ function drawRoute(pathKeys, sourceFeature = null, targetFeature = null) {
 
         marker.getElement().style.pointerEvents = 'none';
 
-        _routeMarkers.push({ marker: marker, level: vm.level });
+        _routeMarkers.push({ marker: marker, level: vm.level, building: vm.building || null });
     });
 
     drawDirectionArrows(pathKeys);
 
     // 4. Biztonságos kamerabeállítás az útvonal befoglalására
     const targetCam = typeof computeSafeRouteCamera === 'function'
-        ? computeSafeRouteCamera(boundsPoints)
+        ? computeSafeRouteCamera(boundsPoints, null, isMultiBuilding ? { minZoom: 14.5, maxZoom: 19.0 } : {})
         : null;
 
     if (targetCam && typeof map.flyTo === 'function') {
@@ -12607,7 +14176,12 @@ function drawRoute(pathKeys, sourceFeature = null, targetFeature = null) {
         });
     }
     
-    switchLevel(latlngs[0].level);
+    const firstPt = latlngs[0];
+    if (firstPt && (!firstPt.building || firstPt.building === currentBuildingKey)) {
+        switchLevel(firstPt.level);
+    } else if (typeof updateRouteVisibility === 'function') {
+        updateRouteVisibility(currentLevel);
+    }
 }
 
 function drawWalkLine(lat1, lon1, lat2, lon2, level) {
@@ -12635,37 +14209,60 @@ function drawWalkLine(lat1, lon1, lat2, lon2, level) {
 
 function updateRouteVisibility(level) {
     if (!_mapLayersInitialized) return;
+    const curB = String(currentBuildingKey || '').toUpperCase();
+    const dualCtx = (typeof getDualBuildingRenderContext === 'function') ? getDualBuildingRenderContext() : null;
 
+    const primaryMatch = ['all',
+        ['any', ['!', ['has', 'building']], ['==', ['get', 'building'], curB]],
+        ['==', ['get', 'level'], level]
+    ];
+    const activeWalkMatch = (dualCtx && dualCtx.otherBuildingKey)
+        ? ['any', primaryMatch, ['all', ['==', ['get', 'building'], dualCtx.otherBuildingKey], ['==', ['get', 'level'], dualCtx.otherLevel]]]
+        : primaryMatch;
+
+    const primaryTransitMatch = ['all',
+        ['any', ['!', ['has', 'building']], ['==', ['get', 'building'], curB]],
+        ['any', ['==', ['get', 'level'], level], ['in', level, ['coalesce', ['get', 'levels'], ['literal', []]]]]
+    ];
+    const activeTransitMatch = (dualCtx && dualCtx.otherBuildingKey)
+        ? ['any', primaryTransitMatch, ['all', ['==', ['get', 'building'], dualCtx.otherBuildingKey], ['any', ['==', ['get', 'level'], dualCtx.otherLevel], ['in', dualCtx.otherLevel, ['coalesce', ['get', 'levels'], ['literal', []]]]]]]
+        : primaryTransitMatch;
+
+    if (map.getLayer('route-outdoor')) {
+        map.setPaintProperty('route-outdoor', 'line-opacity', 1);
+    }
     if (map.getLayer('route-walk')) {
-        map.setPaintProperty('route-walk', 'line-opacity', ['case', ['==', ['get', 'level'], level], 1, 0.1]);
+        map.setPaintProperty('route-walk', 'line-opacity', ['case', activeWalkMatch, 1, 0.15]);
     }
     if (map.getLayer('route-transit')) {
-        map.setPaintProperty('route-transit', 'line-opacity', 
-            ['case', 
-                ['any', 
-                    ['==', ['get', 'level'], level], 
-                    ['in', level, ['coalesce', ['get', 'levels'], ['literal', []]]]
-                ], 
-                1, 0.1
-            ]
-        );
+        map.setPaintProperty('route-transit', 'line-opacity', ['case', activeTransitMatch, 1, 0.15]);
     }
     if (map.getLayer('route-walkline')) {
-        map.setPaintProperty('route-walkline', 'line-opacity', ['case', ['==', ['get', 'level'], level], 0.7, 0.1]);
+        map.setPaintProperty('route-walkline', 'line-opacity', ['case', activeWalkMatch, 0.7, 0.1]);
     }
     if (map.getLayer('route-arrows')) {
-        map.setPaintProperty('route-arrows', 'icon-opacity', ['case', ['==', ['get', 'level'], level], 1, 0.1]);
+        map.setPaintProperty('route-arrows', 'icon-opacity', [
+            'case',
+            ['any', ['==', ['get', 'routeType'], 'outdoor'], activeWalkMatch],
+            1, 0.15
+        ]);
     }
 
-    _routeMarkers.forEach(({ marker, level: mLevel }) => {
+    const isMarkerVisible = (mLevel, mBuilding) => {
+        if ((!mBuilding || mBuilding === curB) && mLevel === level) return true;
+        if (dualCtx && dualCtx.otherBuildingKey && mBuilding === dualCtx.otherBuildingKey && mLevel === dualCtx.otherLevel) return true;
+        return false;
+    };
+
+    _routeMarkers.forEach(({ marker, level: mLevel, building: mBuilding }) => {
         if (marker.getElement()) {
-            marker.getElement().style.display = mLevel === level ? 'block' : 'none';
+            marker.getElement().style.display = isMarkerVisible(mLevel, mBuilding) ? 'block' : 'none';
         }
     });
 
-    _arrowMarkers.forEach(({ marker, level: mLevel }) => {
+    _arrowMarkers.forEach(({ marker, level: mLevel, building: mBuilding }) => {
         if (marker.getElement()) {
-            marker.getElement().style.display = mLevel === level ? 'block' : 'none';
+            marker.getElement().style.display = isMarkerVisible(mLevel, mBuilding) ? 'block' : 'none';
         }
     });
 }
@@ -12806,6 +14403,10 @@ function updateLevelUI() {
 function switchLevel(level) {
     // A globális változó frissítése, biztosítva a sztring típusú tárolást
     currentLevel = level.toString(); 
+    if (_activeMultiBuildingRoute && _activeMultiBuildingRoute.isMultiBuilding) {
+        if (!_activeMultiBuildingRoute.buildingLevels) _activeMultiBuildingRoute.buildingLevels = {};
+        _activeMultiBuildingRoute.buildingLevels[String(currentBuildingKey || '').toUpperCase()] = currentLevel;
+    }
     
     // 1. A térkép vizuális elemeinek újrarenderelése azonnal, animáció nélkül
     renderLevel(currentLevel, false);
@@ -13711,7 +15312,12 @@ function shareCurrentState() {
         // --- ÚTVONAL MEGOSZTÁSI MÓD ---
         payload.mode = 'route';
         payload.s = getFeatureId(activeRouteData.start); 
-        payload.e = getFeatureId(activeRouteData.end);   
+        payload.e = getFeatureId(activeRouteData.end);
+        if (activeRouteData.isMultiBuilding) {
+            payload.mb = 1;
+            payload.sb = activeRouteData.sourceBuilding || currentBuildingKey;
+            payload.tb = activeRouteData.targetBuilding || currentBuildingKey;
+        }
     } else if (selectedFeature) {
         const p = selectedFeature.properties || {};
         const isCustomPin = Boolean(selectedFeature._isCustomPin || p._isCustomPin);
@@ -14089,6 +15695,41 @@ async function processUrlParams() {
         } 
         // 2. ÚTVONALTERVEZÉSI MÓD ('route')
         else if (data.mode === 'route') {
+            if (data.mb && (data.sb || data.tb) && typeof startMultiBuildingNavigation === 'function') {
+                const sbKey = String(data.sb || currentBuildingKey).toUpperCase();
+                const tbKey = String(data.tb || currentBuildingKey).toUpperCase();
+                const resolveSharedEndpoint = async (desc, bKey) => {
+                    if (!desc) return makeMainEntranceEndpoint(bKey);
+                    if (bKey === 'OUTDOOR' || !BUILDINGS[bKey]) {
+                        if (desc.lat && desc.lon) {
+                            return {
+                                kind: 'outdoor', type: 'coord', id: `shared_out_${desc.lat}_${desc.lon}`,
+                                name: desc.val || (typeof t === 'function' ? t('sheet.custom_pin_title') : 'Kijelölt pont'),
+                                buildingKey: bKey, level: '0', lat: parseFloat(desc.lat), lng: parseFloat(desc.lon),
+                                feature: null, remote: null, isCustomPin: true, icon: 'push_pin'
+                            };
+                        }
+                        return makeBuildingEndpoint({ properties: { code: bKey, key: bKey, name: getBuildingName(bKey), hasIndoor: false } });
+                    }
+                    const bData = await ensureBuildingDataLoaded(bKey);
+                    const fakeEp = { kind: 'remote', buildingKey: bKey, level: desc.lvl || '0', remote: { hitId: desc.val, autoTerm: desc.ref || desc.val, level: desc.lvl } };
+                    const feat = resolveEndpointFeatureInBuilding(fakeEp, bData, bKey);
+                    if (feat) {
+                        feat._buildingKey = bKey;
+                        return toNavEndpoint(feat);
+                    }
+                    return makeMainEntranceEndpoint(bKey);
+                };
+                const srcEp = await resolveSharedEndpoint(data.s, sbKey);
+                const dstEp = await resolveSharedEndpoint(data.e, tbKey);
+                if (srcEp && dstEp) {
+                    if (typeof NavPanel !== 'undefined' && !IS_EMBED_MODE) {
+                        NavPanel.open({ source: srcEp, target: dstEp });
+                    } else {
+                        startMultiBuildingNavigation(srcEp, dstEp);
+                    }
+                }
+            } else {
             const endFeature = findFeat(data.e);
             const startFeature = findFeat(data.s); // Null érték esetén a főbejárat lesz a kiindulópont
             
@@ -14153,6 +15794,7 @@ async function processUrlParams() {
                 } else {
                     startNavigation(endFeature, startFeature);
                 }
+            }
             }
         }
         
