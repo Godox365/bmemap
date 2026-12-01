@@ -205,6 +205,12 @@
     "via_elevator": "Lifttel",
     "via_mixed": "Lépcsőn és lifttel",
     "via_bridge": "{name} át",
+    "via_outdoor": "Kültéren át (~{dist} m)",
+    "warning_service_entrance": "Mellékbejáratot használ, amely időszakosan zárva lehet.",
+    "exit_building": "Menj ki a(z) {building} épületből",
+    "enter_building": "Lépj be a(z) {building} épületbe",
+    "outdoor_walk": "Sétálj a(z) {target} felé (~{dist} m)",
+    "outdoor_walk_to_point": "Kültéri séta (~{dist} m)",
     "back_to_route": "Vissza az útvonalhoz"
   },
   "poi": {

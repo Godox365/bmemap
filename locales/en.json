@@ -205,6 +205,12 @@
     "via_elevator": "Via elevator",
     "via_mixed": "Stairs & elevator",
     "via_bridge": "Via {name}",
+    "via_outdoor": "Via outdoors (~{dist} m)",
+    "warning_service_entrance": "Uses a service entrance that may be temporarily locked.",
+    "exit_building": "Exit {building}",
+    "enter_building": "Enter {building}",
+    "outdoor_walk": "Walk towards {target} (~{dist} m)",
+    "outdoor_walk_to_point": "Walk outdoors (~{dist} m)",
     "back_to_route": "Back to route"
   },
   "poi": {
