@@ -11,6 +11,24 @@ const BUILDINGS = {
     "kt": [47.480874, 19.054276]
 };
 
+// A BME kampusz és közvetlen környezete (mind a 36 épület + járdák/átkelők),
+// Duna és távoli lakótömbök kizárásával (Overpass poly: "lat lon ...").
+const CAMPUS_PATHS_POLYGON = [
+    [47.4836, 19.0510],
+    [47.4836, 19.0562],
+    [47.4810, 19.0575],
+    [47.4792, 19.0604],
+    [47.4762, 19.0598],
+    [47.4736, 19.0616],
+    [47.4692, 19.0616],
+    [47.4692, 19.0588],
+    [47.4704, 19.0532],
+    [47.4728, 19.0522],
+    [47.4752, 19.0498],
+    [47.4785, 19.0512],
+    [47.4815, 19.0505]
+];
+
 // Overpass szerverlista prioritás sorrendben
 const OVERPASS_SERVERS = [
     "https://overpass-api.de/api/interpreter", // Elsődleges, stabil szerver (Németország)
@@ -623,7 +641,137 @@ function generateSearchIndex(dataDir = './data') {
     return searchIndex;
 }
 
+/**
+ * Overpass QL lekérdezés a kampusz kültéri gyalogos úthálózatához (poly: szűréssel).
+ */
+function buildCampusPathsQuery() {
+    const polyStr = CAMPUS_PATHS_POLYGON.map(([lat, lon]) => `${lat} ${lon}`).join(' ');
+    return `[out:json][timeout:60];
+        (
+            way["highway"~"footway|path|pedestrian|steps|living_street|residential|service|cycleway|unclassified"](poly:"${polyStr}")["indoor"!="yes"]["access"!~"private|no"]["foot"!="no"];
+        );
+        out body;
+        >;
+        out skel qt;`;
+}
+
+/**
+ * Betölti a manuális kültéri úthálózat override konfigurációt.
+ */
+function loadCampusPathsOverrides(configPath = './data/campus_paths_overrides.json') {
+    if (!fs.existsSync(configPath)) return null;
+    try {
+        return JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    } catch (e) {
+        console.warn(`⚠️ Nem sikerült betölteni a campus_paths_overrides konfigurációt: ${e.message}`);
+        return null;
+    }
+}
+
+/**
+ * Kompakt, routingra optimalizált GeoJSON FeatureCollection-t állít elő a nyers OSM válaszból.
+ * Kerekíti a koordinátákat 6 tizedesjegyre és csak a szükséges tageket tartja meg.
+ */
+function convertOsmToCompactCampusPaths(osmData, overrides = null) {
+    const elements = (osmData && Array.isArray(osmData.elements)) ? osmData.elements : [];
+    const nodeMap = new Map();
+    for (const el of elements) {
+        if (el.type === 'node' && typeof el.lon === 'number' && typeof el.lat === 'number') {
+            nodeMap.set(el.id, [
+                Number(el.lon.toFixed(6)),
+                Number(el.lat.toFixed(6))
+            ]);
+        }
+    }
+
+    const excludedWayIds = new Set(
+        ((overrides && Array.isArray(overrides.excludedWayIds)) ? overrides.excludedWayIds : []).map(String)
+    );
+
+    const features = [];
+    for (const el of elements) {
+        if (el.type !== 'way' || !Array.isArray(el.nodes) || el.nodes.length < 2) continue;
+        const wayId = `way/${el.id}`;
+        if (excludedWayIds.has(wayId) || excludedWayIds.has(String(el.id))) continue;
+
+        const tags = el.tags || {};
+        if (!tags.highway) continue;
+        if (tags.area === 'yes' && tags.highway !== 'pedestrian') continue;
+
+        const coords = [];
+        for (const nid of el.nodes) {
+            const pt = nodeMap.get(nid);
+            if (pt) coords.push(pt);
+        }
+        if (coords.length < 2) continue;
+
+        const props = { hw: tags.highway };
+        if (tags.highway === 'steps') props.st = 1;
+        if (tags.wheelchair) props.wc = tags.wheelchair;
+        if (tags.bridge === 'yes' || tags.bridge === 'viaduct') props.br = 1;
+        if (tags.level !== undefined) props.lvl = String(tags.level);
+        else if (tags.layer !== undefined && tags.layer !== '0') props.layer = String(tags.layer);
+        if (tags.name) props.name = tags.name;
+
+        features.push({
+            type: 'Feature',
+            id: wayId,
+            properties: props,
+            geometry: {
+                type: 'LineString',
+                coordinates: coords
+            }
+        });
+    }
+
+    if (overrides && Array.isArray(overrides.extraPaths)) {
+        for (const ep of overrides.extraPaths) {
+            if (!ep || !ep.geometry || ep.geometry.type !== 'LineString' || !Array.isArray(ep.geometry.coordinates)) continue;
+            features.push({
+                type: 'Feature',
+                id: ep.id || `override_path_${features.length}`,
+                properties: Object.assign({ hw: 'footway', override: 1 }, ep.properties || {}),
+                geometry: ep.geometry
+            });
+        }
+    }
+
+    return {
+        type: 'FeatureCollection',
+        features
+    };
+}
+
+/**
+ * Letölti és elmenti a kampusz kültéri gyalogos úthálózatát (data/campus_paths.json).
+ */
+async function updateCampusPaths(dataDir = './data') {
+    console.log("\n🚶 KAMPUSZ KÜLTÉRI GYALOGOS ÚTHÁLÓZAT LETÖLTÉSE (POLY MÓD)...");
+    const query = buildCampusPathsQuery();
+    try {
+        const osmData = await fetchWithFallback(query);
+        const overrides = loadCampusPathsOverrides(path.join(dataDir, 'campus_paths_overrides.json'));
+        const geoJson = convertOsmToCompactCampusPaths(osmData, overrides);
+        const outputPath = path.join(dataDir, 'campus_paths.json');
+        const jsonStr = JSON.stringify(geoJson);
+        fs.writeFileSync(outputPath, jsonStr, 'utf8');
+        const sizeKb = (Buffer.byteLength(jsonStr, 'utf8') / 1024).toFixed(1);
+        console.log(`💾 Mentve: ${outputPath.padEnd(26)} (${geoJson.features.length} útszakasz, ${sizeKb} KB)`);
+        return geoJson;
+    } catch (err) {
+        console.error(`💥 Hiba a kültéri úthálózat frissítése közben: ${err.message}`);
+        console.log(`⏭️ Megtartjuk a korábbi campus_paths.json fájlt.`);
+        return null;
+    }
+}
+
 async function updateMaps() {
+    if (process.argv.includes('--paths-only')) {
+        if (!fs.existsSync('./data')) fs.mkdirSync('./data');
+        await updateCampusPaths('./data');
+        return;
+    }
+
     if (process.argv.includes('--index-only')) {
         console.log("Keresési index generálása a meglévő fájlokból (--index-only)...");
         generateSearchIndex('./data');
@@ -679,6 +827,9 @@ async function updateMaps() {
         // Globális keresési index generálása
         generateSearchIndex('./data');
 
+        // Kampusz kültéri gyalogos úthálózat frissítése
+        await updateCampusPaths('./data');
+
         const totalElapsed = ((Date.now() - totalStart) / 1000).toFixed(2);
         console.log(`\n🎉 A FRISSÍTÉSI CIKLUS SIKERESEN LEFUTOTT ${totalElapsed} MÁSODPERC ALATT!`);
 
@@ -694,6 +845,8 @@ if (require.main === module) {
 
 module.exports = {
     updateMaps,
+    updateCampusPaths,
+    convertOsmToCompactCampusPaths,
     generateSearchIndex,
     applyLibraryExtension,
     syncLocalLibraryExtension

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bmemap-shell-v182';
+const CACHE_NAME = 'bmemap-shell-v183';
 const PHOTO_CACHE_NAME = 'bmemap-photos-v1';
 const MAX_CACHED_PHOTOS = 50;
 
@@ -49,6 +49,7 @@ const ASSETS_TO_CACHE = [
     './room_data.js',
     './data/search_index.json',
     './data/campus_buildings.json',
+    './data/campus_paths.json',
     './data/announcements.json',
     './data/photos.json',
     './manifest.json',

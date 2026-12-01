@@ -1,0 +1,7 @@
+{
+  "description": "Manuális kiegészítések és kizárások a kampusz kültéri gyalogos úthálózatához (campus_paths.json).",
+  "extraPaths": [],
+  "excludedWayIds": [],
+  "excludedEntranceIds": [],
+  "extraEntrances": []
+}
