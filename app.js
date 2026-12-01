@@ -7882,7 +7882,7 @@ function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature
         `;
     });
 
-    html += `</div><div style="height:24px;"></div>`;
+    html += `</div><div style="height:8px;"></div>`;
     itineraryDiv.innerHTML = html;
 
     // A képgaléria elrejtése navigációs nézetben
@@ -7895,9 +7895,12 @@ function updateSheetForNavigation(targetFeature, stats, itinerary, sourceFeature
     const footer = document.querySelector('.sheet-footer');
     if (footer) footer.style.display = 'none';
     
-    // A panel megjelenítése és navigációs (közepes) magasságba nyitása mobilon
+    // A panel megjelenítése és navigációs magasságba nyitása mobilon
+    const wasOpen = sheet.classList.contains('open');
     sheet.classList.add('open');
-    if (typeof expandToNavHeight === 'function') {
+    if (opts && opts._fromSelectRoute && wasOpen && (_sheetState === 'auto' || _sheetState === 'full') && typeof syncSheetHeight === 'function') {
+        syncSheetHeight({ animate: true });
+    } else if (typeof expandToNavHeight === 'function') {
         expandToNavHeight();
     } else {
         collapseToPeek();
@@ -14643,24 +14646,55 @@ let _didSheetDrag = false;        // Kattintás vs húzás megkülönböztetése
 let _activeTouchId = null;        // Aktív érintés azonosítója (multi-touch védelem)
 
 /**
+ * Visszaadja egy DOM elem tényleges, látható magasságát (px).
+ * Ha az elem nincs a DOM-ban, hidden, vagy display: none, pontosan 0-t ad vissza.
+ * @param {HTMLElement|null} el
+ * @returns {number}
+ */
+function getVisibleElHeight(el) {
+    if (!el || el.hidden) return 0;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return 0;
+    return el.offsetHeight || 0;
+}
+
+/**
+ * A #sheet-scroll-content-on kívül ténylegesen látható fix UI elemek összmagassága
+ * (drag handle + nav-peek-bar + látható header + látható footer).
+ * @returns {number}
+ */
+function getSheetChromeHeight() {
+    const handleH = getVisibleElHeight(handle);
+    const peekBarH = getVisibleElHeight(document.getElementById('nav-peek-bar'));
+    const headerH = getVisibleElHeight(header);
+    const footerH = getVisibleElHeight(footer);
+    return handleH + peekBarH + headerH + footerH;
+}
+
+/**
  * Kiszámítja az alsó információs panel minimális (betekintő / peek) magasságát.
- * Ez az a vertikális méret, amelynél a fejléc, a húzófogantyú és a lábléc (az akciógombokkal) 
- * látható marad, de maga a tartalom rejtve van a felhasználó elől.
- *
  * @returns {number} A számított betekintő magasság pixelben kifejezve.
  */
 function getPeekHeight() {
-    // A UI komponensek aktuális magasságának lekérése, biztonsági alapértelmezett értékekkel (fallback)
-    const handleH = (handle && handle.offsetHeight) || 25;
-    const headerH = (header && header.offsetHeight) || 60;
-    const isNav = header && header.classList.contains('nav-mode');
+    const handleH = getVisibleElHeight(handle) || 24;
+    const peekBarH = getVisibleElHeight(document.getElementById('nav-peek-bar'));
+    const headerH = getVisibleElHeight(header);
+    const isNav = Boolean(header && header.classList.contains('nav-mode'));
+
     if (isNav) {
-        return handleH + headerH + 15;
+        if (headerH > 0) {
+            return handleH + peekBarH + headerH + 10;
+        }
+        // body.nav-active esetén a .sheet-header.nav-mode rejtett (display: none),
+        // ezért peek-ben a drag handle + a kiválasztott route-card fejléce látszódjon.
+        const routeHeader = document.querySelector('#nav-itinerary .route-card.is-selected .route-card-header')
+            || document.querySelector('#nav-itinerary .route-card-header');
+        const routeHeaderH = getVisibleElHeight(routeHeader) || 64;
+        return handleH + peekBarH + routeHeaderH + 8;
     }
-    const footerH = (footer && footer.style.display !== 'none') ? (footer.offsetHeight || 80) : 0;
-    
-    // A komponensek magasságának összegzése, kiegészítve egy 10px-es vizuális margóval a zsúfoltság elkerülésére
-    return handleH + headerH + footerH + 10;
+
+    const footerH = getVisibleElHeight(footer);
+    return handleH + peekBarH + (headerH || 60) + footerH + 10;
 }
 
 /**
@@ -14695,14 +14729,17 @@ function getScrollContentHeight() {
 const SHEET_AUTO_MAX_RATIO = 0.48;
 
 /**
- * Kiszámítja a panel természetes (teljes) magasságát a fix elemek és a belső tartalom alapján.
+ * Kiszámítja a panel természetes (teljes) magasságát a valóban látható fix elemek
+ * és a belső tartalom pontos összege alapján.
  * @returns {number} A teljes tartalomhoz szükséges magasság pixelben.
  */
 function getNaturalSheetHeight() {
     const contentH = getScrollContentHeight();
-    const peekH = getPeekHeight();
-    if (contentH <= 0) return peekH;
-    return Math.ceil(peekH + contentH + 15);
+    const chromeH = getSheetChromeHeight();
+    if (contentH <= 0) return getPeekHeight();
+    const isNav = Boolean(header && header.classList.contains('nav-mode'));
+    const extraPad = isNav ? 4 : 10;
+    return Math.ceil(chromeH + contentH + extraPad);
 }
 
 /**
