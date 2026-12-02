@@ -14534,11 +14534,20 @@ function smartFlyTo(feature, explicitBottomHeight) {
         leftPad = 25;
         rightPad = 65;
     } else if (isDesktopSidePanel()) {
-        // --- DESKTOP: bal oldali panel kitakarás ---
+        // --- DESKTOP: bal oldali panel kitakarás (#bottom-sheet vagy Theme Editor) ---
         topPad = 75;
         const sheetEl = document.getElementById('bottom-sheet');
         const panelOpen = sheetEl && sheetEl.classList.contains('open');
-        const panelW = panelOpen ? (sheetEl.getBoundingClientRect().width || 390) : 0;
+        const sheetW = panelOpen ? (sheetEl.getBoundingClientRect().width || 390) : 0;
+
+        const settingsModal = document.getElementById('settings-modal');
+        let editorW = 0;
+        if (settingsModal && settingsModal.classList.contains('visible') && settingsModal.classList.contains('editor-mode')) {
+            const card = settingsModal.querySelector('.settings-card');
+            editorW = card ? (card.getBoundingClientRect().width || 390) : 390;
+        }
+
+        const panelW = Math.max(sheetW, editorW);
         leftPad = panelW > 0 ? (panelW + 40) : 45;
         bottomPad = 40;
         rightPad = 75;

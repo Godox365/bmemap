@@ -258,7 +258,8 @@
            2. ÉS nem fér el egymás mellett (< 1440px)
            3. ÉS a panel nyitva van (body:has(#bottom-sheet.open)) */
         @media (min-width: 768px) and (max-width: 1439px) {
-            body:has(#bottom-sheet.open) #top-bar {
+            body:has(#bottom-sheet.open) #top-bar,
+            body:has(#settings-modal.editor-mode.visible) #top-bar {
                 left: calc(var(--side-panel-width) + 32px);
                 max-width: calc(100vw - var(--side-panel-width) - 48px);
             }
@@ -1395,6 +1396,37 @@
         @keyframes slideUp {
             from { transform: translateY(100%); }
             to { transform: translateY(0); }
+        }
+
+        @keyframes slideInLeft {
+            from { transform: translateX(calc(-100% - 32px)); }
+            to { transform: translateX(0); }
+        }
+
+        @media (min-width: 768px) {
+            #settings-modal.editor-mode .settings-card {
+                top: 16px;
+                left: 16px;
+                bottom: 16px;
+                right: auto;
+                margin: 0;
+
+                width: var(--side-panel-width);
+                max-width: calc(100vw - 32px);
+                height: auto;
+                max-height: calc(100vh - 32px);
+                max-height: calc(100dvh - 32px);
+
+                border-radius: 20px;
+                border: 1px solid var(--border-color);
+                box-shadow: 0 12px 35px rgba(0,0,0,0.55);
+
+                animation: slideInLeft 0.3s cubic-bezier(0.2, 0, 0, 1);
+            }
+
+            #settings-modal.editor-mode .editor-footer {
+                padding: 12px 16px;
+            }
         }
 
         /* 2. NÉZETEK KEZELÉSE */
