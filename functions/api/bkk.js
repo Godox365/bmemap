@@ -21,7 +21,7 @@ export async function onRequestGet(context) {
     if (!apiKey) {
         return new Response(JSON.stringify({
             configured: false,
-            groups: []
+            departures: []
         }), {
             status: 200,
             headers: { ...corsHeaders, 'Cache-Control': 'public, max-age=60' }
@@ -56,9 +56,9 @@ export async function onRequestGet(context) {
     bkkUrl.searchParams.set('lon', lon.toFixed(6));
     bkkUrl.searchParams.set('radius', String(radius));
     bkkUrl.searchParams.set('minutesBefore', '0');
-    bkkUrl.searchParams.set('minutesAfter', '45');
+    bkkUrl.searchParams.set('minutesAfter', '30');
     bkkUrl.searchParams.set('onlyDepartures', 'true');
-    bkkUrl.searchParams.set('limit', '60');
+    bkkUrl.searchParams.set('limit', '80');
     bkkUrl.searchParams.set('key', apiKey);
 
     try {
@@ -102,7 +102,8 @@ export async function onRequestGet(context) {
             rawStopTimes.push(...dataObj.entry.stopTimes);
         }
 
-        const groupMap = new Map();
+        const seen = new Set();
+        const departures = [];
 
         for (const st of rawStopTimes) {
             const trip = st.tripId ? trips[st.tripId] : null;
@@ -119,42 +120,34 @@ export async function onRequestGet(context) {
 
             const depEpoch = st.predictedDepartureTime || st.departureTime || st.predictedArrivalTime || st.arrivalTime;
             if (!depEpoch) continue;
-            const mins = Math.max(0, Math.round((depEpoch - nowSec) / 60));
+            const diffSec = depEpoch - nowSec;
+            if (diffSec < -60) continue;
+            const mins = Math.max(0, Math.round(diffSec / 60));
+            if (mins > 30) continue;
+
             const headsign = st._headsign || st.stopHeadsign || (trip && trip.tripHeadsign) || '';
             const shortName = route.shortName || route.id || '?';
-            const key = `${shortName}|${headsign}`;
+            const dedupKey = `${shortName}|${headsign}|${mins}`;
+            if (seen.has(dedupKey)) continue;
+            seen.add(dedupKey);
 
-            if (!groupMap.has(key)) {
-                groupMap.set(key, {
-                    routeShortName: shortName,
-                    headsign,
-                    type: routeType,
-                    color: route.color ? `#${route.color}` : null,
-                    textColor: route.textColor ? `#${route.textColor}` : null,
-                    departures: []
-                });
-            }
-            const g = groupMap.get(key);
-            if (g.departures.length < 3) {
-                g.departures.push({
-                    mins,
-                    realtime: Boolean(st.predictedDepartureTime || st.predictedArrivalTime)
-                });
-            }
+            departures.push({
+                routeShortName: shortName,
+                headsign,
+                type: routeType,
+                color: route.color ? `#${route.color}` : null,
+                textColor: route.textColor ? `#${route.textColor}` : null,
+                mins,
+                realtime: Boolean(st.predictedDepartureTime || st.predictedArrivalTime)
+            });
         }
 
-        const groups = [...groupMap.values()]
-            .sort((a, b) => {
-                const aMin = a.departures[0] ? a.departures[0].mins : 999;
-                const bMin = b.departures[0] ? b.departures[0].mins : 999;
-                return aMin - bMin;
-            })
-            .slice(0, 12);
+        departures.sort((a, b) => a.mins - b.mins || a.routeShortName.localeCompare(b.routeShortName));
 
         return new Response(JSON.stringify({
             configured: true,
             updatedAt: nowSec * 1000,
-            groups
+            departures: departures.slice(0, 25)
         }), {
             status: 200,
             headers: { ...corsHeaders, 'Cache-Control': 'public, max-age=20' }

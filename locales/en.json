@@ -70,7 +70,9 @@
     "auto_building_hint": "Suggests the closest building on startup using GPS.",
     "bug_report": "Report a Bug",
     "reset_settings": "Reset Settings to Default",
-    "impressum_link": "About & Legal Notice"
+    "impressum_link": "About & Legal Notice",
+    "campus_pois_title": "BKK & MOL Bubi stops",
+    "campus_pois_hint": "Show public transit stops and MOL Bubi stations in campus view."
   },
   "hints": {
     "stairs": "Use elevator only if there is no other route.",
@@ -256,7 +258,8 @@
     "bkk_no_departures": "No upcoming departures",
     "bkk_now": "now",
     "bkk_departures_title": "Next departures",
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "bkk_min_unit": "min"
   },
   "toilets": {
     "female": "Women's Restroom",

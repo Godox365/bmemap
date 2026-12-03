@@ -288,6 +288,19 @@
                     </div>
                 </div>
 
+                <div class="settings-section" id="campus-pois-toggle-section">
+                    <div class="cache-row">
+                        <div class="cache-row-info">
+                            <label style="margin-bottom: 0;" data-i18n="settings.campus_pois_title">BKK és MOL Bubi pontok</label>
+                            <div class="settings-hint" data-i18n="settings.campus_pois_hint">Tömegközlekedési megállók és MOL Bubi állomások mutatása campus nézetben.</div>
+                        </div>
+                        <label class="m3-switch" data-i18n-aria="settings.campus_pois_title" aria-label="BKK és MOL Bubi pontok">
+                            <input type="checkbox" id="toggle-campus-pois" checked onchange="setCampusPoisMode(this.checked)">
+                            <span class="m3-switch-track"><span class="m3-switch-thumb"></span></span>
+                        </label>
+                    </div>
+                </div>
+
     
                 <div class="settings-footer">
                     <button class="btn-bug-report" onclick="window.open('https://forms.gle/cvfTFWLUU3nTXNmv9', '_blank')">

@@ -17735,8 +17735,31 @@ function registerCampusPoiIcons() {
     }
 }
 
+function isCampusPoisEnabled() {
+    try {
+        return localStorage.getItem('bmemap_show_campus_pois') !== 'false';
+    } catch (e) {
+        return true;
+    }
+}
+
+function setCampusPoisMode(enabled) {
+    try {
+        localStorage.setItem('bmemap_show_campus_pois', enabled ? 'true' : 'false');
+    } catch (e) {}
+    const cb = document.getElementById('toggle-campus-pois');
+    if (cb) cb.checked = Boolean(enabled);
+    if (!enabled) {
+        if (typeof clearSelectedCampusPoi === 'function') clearSelectedCampusPoi();
+    } else if (typeof refreshBubiLiveStatus === 'function') {
+        refreshBubiLiveStatus();
+    }
+    updateCampusPoisVisibility();
+}
+
 /**
  * Eldönti, hogy látszódjanak-e a kampusz POI-k:
+ * - Beállításban engedélyezve van-e
  * - Csak campus nézetben (zoom < CAMPUS_OVERVIEW_ZOOM)
  * - SOHA nem látszanak aktív navigáció / útvonaltervezés közben (multi-buildingnél sem)
  */
@@ -17744,12 +17767,13 @@ function updateCampusPoisVisibility() {
     if (typeof map === 'undefined' || !map.getLayer) return;
     const zoom = map.getZoom ? map.getZoom() : 18;
     const isIndoorMode = zoom >= CAMPUS_OVERVIEW_ZOOM;
+    const enabled = isCampusPoisEnabled();
 
     const navPhase = (typeof NavPanel !== 'undefined' && NavPanel.phase) ? String(NavPanel.phase) : 'idle';
     const isNavActive = ['plan', 'route', 'nav', 'pick'].includes(navPhase) ||
         Boolean(typeof _activeMultiBuildingRoute !== 'undefined' && _activeMultiBuildingRoute);
 
-    const vis = (!isIndoorMode && !isNavActive) ? 'visible' : 'none';
+    const vis = (enabled && !isIndoorMode && !isNavActive) ? 'visible' : 'none';
     for (const id of CAMPUS_POI_LAYER_IDS) {
         if (map.getLayer(id)) {
             const cur = map.getLayoutProperty(id, 'visibility');
@@ -17777,8 +17801,13 @@ async function loadCampusPois() {
             map.getSource('campus-pois-points').setData({ type: 'FeatureCollection', features: _campusPoisPoints });
         }
 
+        const cb = document.getElementById('toggle-campus-pois');
+        if (cb) cb.checked = isCampusPoisEnabled();
+
         updateCampusPoisVisibility();
-        refreshBubiLiveStatus();
+        if (isCampusPoisEnabled()) {
+            refreshBubiLiveStatus();
+        }
 
         if (!_campusPoiClickBound && typeof map !== 'undefined') {
             _campusPoiClickBound = true;
@@ -17964,6 +17993,10 @@ function openCampusPoiSheet(feature) {
 
     if (poiCont) poiCont.style.display = 'block';
     if (dataCont) dataCont.style.display = 'block';
+
+    requestAnimationFrame(() => {
+        if (typeof syncSheetHeight === 'function') syncSheetHeight({ animate: true });
+    });
 }
 
 async function _loadBkkDeparturesInto(container, lat, lon, poiType, stopName, force = false) {
@@ -18003,37 +18036,45 @@ async function _loadBkkDeparturesInto(container, lat, lon, poiType, stopName, fo
 }
 
 function _renderBkkGroups(container, data, lat, lon, poiType, stopName, fallbackUrl) {
+    const syncHeight = () => {
+        requestAnimationFrame(() => {
+            if (typeof syncSheetHeight === 'function') syncSheetHeight({ animate: true });
+        });
+    };
+
     if (!data || data.configured === false) {
         container.innerHTML = `
             <div class="poi-bkk-fallback">
                 <span>${_tPoi('poi.bkk_not_configured', 'Élő BKK menetrend (BudapestGO)')}</span>
                 <a href="${fallbackUrl}" target="_blank" rel="noopener">BudapestGO ↗</a>
             </div>`;
+        syncHeight();
         return;
     }
 
-    const groups = data.groups || [];
-    if (groups.length === 0) {
+    const departures = data.departures || [];
+    if (departures.length === 0) {
         container.innerHTML = `
             <div class="poi-bkk-fallback">
                 <span>${_tPoi('poi.bkk_no_departures', 'Nincs közelgő indulás')}</span>
                 <a href="${fallbackUrl}" target="_blank" rel="noopener">BudapestGO ↗</a>
             </div>`;
+        syncHeight();
         return;
     }
 
-    const rowsHtml = groups.map(g => {
-        const bg = g.color || (g.type === 'TRAM' ? '#FFD800' : (g.type === 'SUBWAY' ? '#009B48' : '#009EE3'));
-        const fg = g.textColor || (g.type === 'TRAM' ? '#111111' : '#ffffff');
-        const timesHtml = (g.departures || []).map(d => {
-            const txt = d.mins <= 0 ? _tPoi('poi.bkk_now', 'most') : `${d.mins}'`;
-            return `<span class="${d.realtime ? 'poi-bkk-time-rt' : ''}">${txt}</span>`;
-        }).join('');
+    const minUnit = _tPoi('poi.bkk_min_unit', 'perc');
+    const nowText = _tPoi('poi.bkk_now', 'most');
+
+    const rowsHtml = departures.map(d => {
+        const bg = d.color || (d.type === 'TRAM' ? '#FFD800' : (d.type === 'SUBWAY' ? '#009B48' : '#009EE3'));
+        const fg = d.textColor || (d.type === 'TRAM' ? '#111111' : '#ffffff');
+        const timeTxt = d.mins <= 0 ? nowText : `${d.mins} ${minUnit}`;
         return `
             <div class="poi-bkk-row">
-                <span class="poi-bkk-badge" style="background:${bg};color:${fg};">${g.routeShortName}</span>
-                <span class="poi-bkk-headsign" title="${g.headsign}">→ ${g.headsign}</span>
-                <span class="poi-bkk-times">${timesHtml}</span>
+                <span class="poi-bkk-badge" style="background:${bg};color:${fg};">${d.routeShortName}</span>
+                <span class="poi-bkk-headsign" title="${d.headsign}">→ ${d.headsign}</span>
+                <span class="poi-bkk-times"><span class="${d.realtime ? 'poi-bkk-time-rt' : ''}">${timeTxt}</span></span>
             </div>`;
     }).join('');
 
@@ -18048,4 +18089,5 @@ function _renderBkkGroups(container, data, lat, lon, poiType, stopName, fallback
     if (btn) {
         btn.addEventListener('click', () => _loadBkkDeparturesInto(container, lat, lon, poiType, stopName, true));
     }
+    syncHeight();
 }

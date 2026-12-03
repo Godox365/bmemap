@@ -70,7 +70,9 @@
     "auto_building_hint": "Induláskor a GPS alapján felajánlja a legközelebbi épületet.",
     "bug_report": "Hiba jelentése",
     "reset_settings": "Beállítások alaphelyzetbe állítása",
-    "impressum_link": "Impresszum & Jogi Nyilatkozat"
+    "impressum_link": "Impresszum & Jogi Nyilatkozat",
+    "campus_pois_title": "BKK és MOL Bubi pontok",
+    "campus_pois_hint": "Tömegközlekedési megállók és MOL Bubi állomások mutatása campus nézetben."
   },
   "hints": {
     "stairs": "Csak akkor lift, ha nincs más út.",
@@ -256,7 +258,8 @@
     "bkk_no_departures": "Nincs közelgő indulás",
     "bkk_now": "most",
     "bkk_departures_title": "Következő indulások",
-    "refresh": "Frissítés"
+    "refresh": "Frissítés",
+    "bkk_min_unit": "perc"
   },
   "toilets": {
     "female": "Női mosdó",
