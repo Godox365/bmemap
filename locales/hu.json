@@ -234,7 +234,29 @@
     "atm": "ATM",
     "toilet": "WC",
     "stairs": "Lépcső",
-    "elevator": "Lift"
+    "elevator": "Lift",
+    "type": {
+      "metro": "Metróállomás (M4)",
+      "tram": "Villamosmegálló",
+      "bus": "Buszmegálló",
+      "bubi": "MOL Bubi állomás",
+      "parking": "Autós parkoló",
+      "bicycle_parking": "Kerékpártároló"
+    },
+    "capacity": "Kapacitás",
+    "covered": "Fedett",
+    "fee_yes": "Fizetős",
+    "fee_no": "Ingyenes",
+    "parking_restricted_warning": "Figyelem: ez a parkoló csak engedéllyel / behajtási engedéllyel használható!",
+    "bubi_bikes": "Szabad kerékpár",
+    "bubi_docks": "Szabad dokkoló",
+    "bkk_loading": "Élő indulások betöltése...",
+    "bkk_unavailable": "Élő indulások jelenleg nem elérhetők",
+    "bkk_not_configured": "Élő BKK menetrend (BudapestGO)",
+    "bkk_no_departures": "Nincs közelgő indulás",
+    "bkk_now": "most",
+    "bkk_departures_title": "Következő indulások",
+    "refresh": "Frissítés"
   },
   "toilets": {
     "female": "Női mosdó",

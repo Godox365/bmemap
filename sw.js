@@ -50,6 +50,7 @@ const ASSETS_TO_CACHE = [
     './data/search_index.json',
     './data/campus_buildings.json',
     './data/campus_paths.json',
+    './data/campus_pois.json',
     './data/announcements.json',
     './data/photos.json',
     './manifest.json',

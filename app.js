@@ -155,6 +155,10 @@ function updateCampusLayersFilter() {
     if (map.getLayer('campus-building-stroke')) map.setFilter('campus-building-stroke', filter);
     if (map.getLayer('campus-building-fill')) map.setFilter('campus-building-fill', filter);
     if (map.getLayer('campus-building-labels')) map.setFilter('campus-building-labels', filter);
+
+    if (typeof updateCampusPoisVisibility === 'function') {
+        updateCampusPoisVisibility();
+    }
 }
 const updateCampusLabelsFilter = updateCampusLayersFilter;
 
@@ -2054,6 +2058,30 @@ function toggleFavoriteCurrent() {
     if (!selectedFeature) return;
     
     const p = selectedFeature.properties || {};
+    const isCampusPoi = Boolean(p.isCampusPoi || selectedFeature.isCampusPoi);
+    if (isCampusPoi) {
+        const poiId = selectedFeature.id || p.id;
+        const name = p.name || 'POI';
+        if (isFavorite(selectedFeature)) {
+            userFavorites = userFavorites.filter(fav => fav.id !== poiId && String(fav.id) !== String(poiId));
+            showToast(typeof t === 'function' ? t('toasts.fav_removed') : "Eltávolítva a kedvencekből!");
+        } else {
+            userFavorites.push({
+                id: poiId,
+                name: name,
+                type: p.poiType || 'poi',
+                isCampusPoi: true,
+                poiType: p.poiType,
+                building: 'CAMPUS',
+                level: null
+            });
+            showToast(typeof t === 'function' ? t('toasts.fav_added') : "Hozzáadva a kedvencekhez!");
+        }
+        saveFavorites();
+        updateFavoriteUI();
+        return;
+    }
+
     const isBuilding = p._isBuilding || p._isCampusOverview || p.room === 'building' || p.building || selectedFeature._isBuilding;
     
     if (isBuilding) {
@@ -2275,6 +2303,26 @@ function showFavoritesInSearch() {
                     handleCampusBuildingClick(bFeature);
                     document.getElementById('search-input').value = fav.name;
                     updateRightButtonState();
+                    return;
+                }
+
+                if (fav.isCampusPoi || fav.building === 'CAMPUS') {
+                    const openFavPoi = async () => {
+                        if ((!_campusPoisPoints || _campusPoisPoints.length === 0) && typeof loadCampusPois === 'function') {
+                            await loadCampusPois();
+                        }
+                        const targetPoi = (_campusPoisPoints || []).find(f =>
+                            f.id === fav.id || String(f.id) === String(fav.id) || (f.properties && f.properties.id === fav.id)
+                        );
+                        if (targetPoi && typeof openCampusPoiSheet === 'function') {
+                            openCampusPoiSheet(targetPoi);
+                            document.getElementById('search-input').value = fav.name;
+                            updateRightButtonState();
+                        } else {
+                            showToast(typeof t === 'function' ? t('alerts.place_not_found') : "Ez a hely nem található.");
+                        }
+                    };
+                    openFavPoi();
                     return;
                 }
 
@@ -3004,6 +3052,16 @@ function _initMapSources() {
         data: _getCampusLabelsGeoJson(campusGeoJsonData)
     });
 
+    map.addSource('campus-pois-points', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
+    });
+
+    map.addSource('campus-pois-selected', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
+    });
+
     map.addSource('indoor-geojson', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] }
@@ -3093,7 +3151,83 @@ function _initMapLayers() {
             ]
         }
     });
-    
+
+    // =========================================================================
+    // KAMPUSZ KÜLTÉRI POI RÉTEG (csak BKK + MOL Bubi, maxzoom: 16.0)
+    // =========================================================================
+    if (typeof registerCampusPoiIcons === 'function') {
+        registerCampusPoiIcons();
+    }
+
+    map.addLayer({
+        id: 'campus-pois-transit-bubi',
+        type: 'symbol',
+        source: 'campus-pois-points',
+        minzoom: 14.0,
+        maxzoom: CAMPUS_OVERVIEW_ZOOM,
+        filter: ['in', ['get', 'poiType'], ['literal', ['metro', 'tram', 'bus', 'bubi']]],
+        layout: {
+            'icon-image': [
+                'case',
+                ['==', ['get', 'poiType'], 'metro'], 'campus-poi-metro',
+                ['==', ['get', 'poiType'], 'tram'], 'campus-poi-tram',
+                ['==', ['get', 'poiType'], 'bus'], 'campus-poi-bus',
+                ['all', ['==', ['get', 'poiType'], 'bubi'], ['==', ['get', 'bubiEmpty'], true]], 'campus-poi-bubi-empty',
+                'campus-poi-bubi'
+            ],
+            'icon-size': [
+                'interpolate', ['linear'], ['zoom'],
+                14.0, 0.44,
+                15.2, 0.56,
+                15.9, 0.60
+            ],
+            'icon-allow-overlap': false,
+            'icon-padding': 2,
+            'symbol-sort-key': [
+                'match', ['get', 'poiType'],
+                'metro', 1,
+                'tram', 2,
+                'bus', 3,
+                'bubi', 4,
+                10
+            ]
+        },
+        paint: {
+            'icon-opacity': [
+                'interpolate', ['linear'], ['zoom'],
+                14.0, 0.96,
+                15.75, 0.96,
+                CAMPUS_OVERVIEW_ZOOM, 0.0
+            ]
+        }
+    });
+
+    map.addLayer({
+        id: 'campus-pois-selected-layer',
+        type: 'symbol',
+        source: 'campus-pois-selected',
+        layout: {
+            'icon-image': [
+                'case',
+                ['==', ['get', 'poiType'], 'metro'], 'campus-poi-metro',
+                ['==', ['get', 'poiType'], 'tram'], 'campus-poi-tram',
+                ['==', ['get', 'poiType'], 'bus'], 'campus-poi-bus',
+                ['all', ['==', ['get', 'poiType'], 'bubi'], ['==', ['get', 'bubiEmpty'], true]], 'campus-poi-bubi-empty',
+                'campus-poi-bubi'
+            ],
+            'icon-size': 0.68,
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true
+        },
+        paint: {
+            'icon-opacity': 1.0
+        }
+    });
+
+    if (typeof loadCampusPois === 'function') {
+        loadCampusPois();
+    }
+
     // =========================================================================
     // BELTÉRI RÉTEGEK (minzoom: CAMPUS_OVERVIEW_ZOOM = 16.0)
     // =========================================================================
@@ -3959,8 +4093,25 @@ function _initMapEventListeners() {
         }
         if (Date.now() - _lastPinDropTime < 450) return;
 
-        // 1. Kampusz átnézetben az épületkontúrok kattintása elsőbbséget kap
+        // 1. Kampusz átnézetben: először a BKK / MOL Bubi POI ikonokat ellenőrizzük (elsőbbség!)
         if (map.getZoom() < CAMPUS_OVERVIEW_ZOOM) {
+            if (map.getLayer('campus-pois-transit-bubi') && map.getLayoutProperty('campus-pois-transit-bubi', 'visibility') !== 'none') {
+                const hitBox = [
+                    [e.point.x - 12, e.point.y - 12],
+                    [e.point.x + 12, e.point.y + 12]
+                ];
+                const poiHits = map.queryRenderedFeatures(hitBox, { layers: ['campus-pois-transit-bubi'] });
+                if (poiHits && poiHits.length > 0 && typeof openCampusPoiSheet === 'function') {
+                    const hit = poiHits[0];
+                    const hitId = hit.id || (hit.properties && hit.properties.id);
+                    const fullFeat = (typeof _campusPoisPoints !== 'undefined' && hitId)
+                        ? _campusPoisPoints.find(f => f.id === hitId || (f.properties && f.properties.id === hitId))
+                        : null;
+                    openCampusPoiSheet(fullFeat || hit);
+                    return;
+                }
+            }
+
             let matched = null;
             const checkLayers = ['campus-building-fill', 'campus-building-stroke', 'campus-building-labels'].filter(id => map.getLayer(id));
             const campusFeatures = map.queryRenderedFeatures(e.point, { layers: checkLayers });
@@ -7717,6 +7868,11 @@ function openSheet(feature, skipFly = false, options = {}) {
     const hoursText = document.getElementById('poi-hours-text');
     const webRow = document.getElementById('poi-website-row');
     const webLink = document.getElementById('poi-website-link');
+    const bubiLiveEl = document.getElementById('poi-bubi-live');
+    const bkkEl = document.getElementById('poi-bkk-departures');
+    if (bubiLiveEl) bubiLiveEl.style.display = 'none';
+    if (bkkEl) bkkEl.style.display = 'none';
+    if (!p.isCampusPoi && typeof clearSelectedCampusPoi === 'function') clearSelectedCampusPoi();
     
     let hasPoiData = false;
 
@@ -8467,6 +8623,7 @@ function closeSheet() {
     }
 
     selectedFeature = null;
+    if (typeof clearSelectedCampusPoi === 'function') clearSelectedCampusPoi();
 
     if (closedBuildingCenter && typeof map !== 'undefined' && map.easeTo) {
         const curCenter = map.getCenter();
@@ -15717,8 +15874,16 @@ function shareCurrentState() {
     } else if (selectedFeature) {
         const p = selectedFeature.properties || {};
         const isCustomPin = Boolean(selectedFeature._isCustomPin || p._isCustomPin);
+        const isCampusPoi = Boolean(p.isCampusPoi || selectedFeature.isCampusPoi);
         const isBuilding = p._isBuilding || p._isCampusOverview || p.room === 'building' || p.building || selectedFeature._isBuilding;
-        if (isCustomPin) {
+        if (isCampusPoi) {
+            payload = {
+                mode: 'campus_poi',
+                id: selectedFeature.id || p.id,
+                poiType: p.poiType,
+                name: p.name
+            };
+        } else if (isCustomPin) {
             payload = {
                 b: currentBuildingKey,
                 mode: 'coord',
@@ -16037,6 +16202,19 @@ async function processUrlParams() {
         }
 
         // 0. ÉPÜLET MEGOSZTÁSI MÓD ('building')
+        if (data.mode === 'campus_poi' && data.id) {
+            if ((!_campusPoisPoints || _campusPoisPoints.length === 0) && typeof loadCampusPois === 'function') {
+                await loadCampusPois();
+            }
+            const targetPoi = (_campusPoisPoints || []).find(f =>
+                f.id === data.id || String(f.id) === String(data.id) || (f.properties && f.properties.id === data.id)
+            );
+            if (targetPoi && typeof openCampusPoiSheet === 'function') {
+                openCampusPoiSheet(targetPoi);
+            }
+            return;
+        }
+
         if (data.mode === 'building') {
             const bKey = (data.key || data.b || '').toUpperCase();
             const openBuildingAction = () => {
@@ -16503,6 +16681,7 @@ function closeEmbedInfo() {
         clearRouteAndClose();
     }
     selectedFeature = null;
+    if (typeof clearSelectedCampusPoi === 'function') clearSelectedCampusPoi();
     drawSelectedHighlight(null);
 }
 
@@ -17346,3 +17525,527 @@ function _initViewerEvents() {
 window.openImageViewer = openImageViewer;
 window.closeImageViewer = closeImageViewer;
 window.navigateImageViewer = navigateImageViewer;
+
+// =========================================================================
+// KAMPUSZ KÜLTÉRI POI-K (Megállók, MOL Bubi, Parkolók, Biciklitárolók)
+// =========================================================================
+let _campusPoisData = null;
+let _campusPoisPoints = [];
+let _campusPoisPolygons = [];
+let _bubiLiveMap = new Map();
+let _bubiLastFetchTs = 0;
+let _bkkCache = new Map();
+let _campusPoiClickBound = false;
+
+const CAMPUS_POI_LAYER_IDS = [
+    'campus-pois-transit-bubi'
+];
+
+function _tPoi(key, fallback) {
+    if (typeof I18n !== 'undefined' && typeof I18n.t === 'function') {
+        const val = I18n.t(key);
+        if (val && val !== key) return val;
+    }
+    return fallback;
+}
+
+/**
+ * Kör alakú, tiszta Canvas ikonok generálása és regisztrálása MapLibre-be.
+ */
+function registerCampusPoiIcons() {
+    if (typeof map === 'undefined' || !map.addImage) return;
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark' ||
+        document.body.classList.contains('dark-mode');
+    const haloColor = isDark ? '#181a1f' : '#ffffff';
+
+    const makeCircleIcon = (size, drawFn) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, size, size);
+        drawFn(ctx, size);
+        return ctx.getImageData(0, 0, size, size);
+    };
+
+    const drawBikeGlyph = (ctx, cx, cy, color) => {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        // Két kerék
+        ctx.beginPath(); ctx.arc(cx - 9, cy + 5, 5.5, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx + 9, cy + 5, 5.5, 0, Math.PI * 2); ctx.stroke();
+        // Váz
+        ctx.beginPath();
+        ctx.moveTo(cx - 9, cy + 5);
+        ctx.lineTo(cx - 2, cy - 4);
+        ctx.lineTo(cx + 6, cy - 4);
+        ctx.lineTo(cx + 9, cy + 5);
+        ctx.moveTo(cx - 2, cy - 4);
+        ctx.lineTo(cx + 1, cy + 5);
+        ctx.lineTo(cx - 9, cy + 5);
+        // Kormány és nyereg
+        ctx.moveTo(cx + 6, cy - 4); ctx.lineTo(cx + 8, cy - 8); ctx.lineTo(cx + 11, cy - 8);
+        ctx.moveTo(cx - 5, cy - 6); ctx.lineTo(cx, cy - 6);
+        ctx.stroke();
+        ctx.restore();
+    };
+
+    const drawTramGlyph = (ctx, cx, cy, color) => {
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        // Áramszedő
+        ctx.beginPath();
+        ctx.moveTo(cx - 5, cy - 13); ctx.lineTo(cx + 5, cy - 13);
+        ctx.moveTo(cx, cy - 13); ctx.lineTo(cx, cy - 9);
+        ctx.stroke();
+        // Test
+        ctx.beginPath();
+        ctx.roundRect(cx - 9, cy - 9, 18, 18, 4);
+        ctx.fill();
+        // Szélvédő
+        ctx.fillStyle = '#FFD800';
+        ctx.fillRect(cx - 6, cy - 6, 12, 6);
+        // Lámpák
+        ctx.beginPath(); ctx.arc(cx - 4.5, cy + 4.5, 1.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx + 4.5, cy + 4.5, 1.5, 0, Math.PI * 2); ctx.fill();
+        // Sínek
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(cx - 6, cy + 9); ctx.lineTo(cx - 9, cy + 13);
+        ctx.moveTo(cx + 6, cy + 9); ctx.lineTo(cx + 9, cy + 13);
+        ctx.stroke();
+        ctx.restore();
+    };
+
+    const drawBusGlyph = (ctx, cx, cy, color) => {
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.roundRect(cx - 10, cy - 10, 20, 18, 3.5);
+        ctx.fill();
+        // Ablak
+        ctx.fillStyle = '#009EE3';
+        ctx.fillRect(cx - 7, cy - 7, 14, 7);
+        // Lámpák
+        ctx.beginPath(); ctx.arc(cx - 5.5, cy + 4, 1.6, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx + 5.5, cy + 4, 1.6, 0, Math.PI * 2); ctx.fill();
+        // Kerekek
+        ctx.fillStyle = color;
+        ctx.fillRect(cx - 8, cy + 8, 4, 3);
+        ctx.fillRect(cx + 4, cy + 8, 4, 3);
+        ctx.restore();
+    };
+
+    const specs = [
+        {
+            name: 'campus-poi-metro',
+            draw: (ctx, s) => {
+                const c = s / 2;
+                ctx.beginPath(); ctx.arc(c, c, c - 3, 0, Math.PI * 2);
+                ctx.fillStyle = '#009B48'; ctx.fill();
+                ctx.lineWidth = 4; ctx.strokeStyle = haloColor; ctx.stroke();
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 28px "Noto Sans", sans-serif';
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText('M', c, c + 1);
+            }
+        },
+        {
+            name: 'campus-poi-tram',
+            draw: (ctx, s) => {
+                const c = s / 2;
+                ctx.beginPath(); ctx.arc(c, c, c - 3, 0, Math.PI * 2);
+                ctx.fillStyle = '#FFD800'; ctx.fill();
+                ctx.lineWidth = 4; ctx.strokeStyle = haloColor; ctx.stroke();
+                drawTramGlyph(ctx, c, c, '#1f2937');
+            }
+        },
+        {
+            name: 'campus-poi-bus',
+            draw: (ctx, s) => {
+                const c = s / 2;
+                ctx.beginPath(); ctx.arc(c, c, c - 3, 0, Math.PI * 2);
+                ctx.fillStyle = '#009EE3'; ctx.fill();
+                ctx.lineWidth = 4; ctx.strokeStyle = haloColor; ctx.stroke();
+                drawBusGlyph(ctx, c, c, '#ffffff');
+            }
+        },
+        {
+            name: 'campus-poi-bubi',
+            draw: (ctx, s) => {
+                const c = s / 2;
+                // Fehér/sötét külső halo
+                ctx.beginPath(); ctx.arc(c, c, c - 2, 0, Math.PI * 2);
+                ctx.fillStyle = haloColor; ctx.fill();
+                // Piros kitöltés + zöld körvonal (MOL Bubi)
+                ctx.beginPath(); ctx.arc(c, c, c - 6, 0, Math.PI * 2);
+                ctx.fillStyle = '#E31E24'; ctx.fill();
+                ctx.lineWidth = 4.5; ctx.strokeStyle = '#78BE20'; ctx.stroke();
+                drawBikeGlyph(ctx, c, c, '#ffffff');
+            }
+        },
+        {
+            name: 'campus-poi-bubi-empty',
+            draw: (ctx, s) => {
+                const c = s / 2;
+                ctx.beginPath(); ctx.arc(c, c, c - 3, 0, Math.PI * 2);
+                ctx.fillStyle = '#8A9099'; ctx.fill();
+                ctx.lineWidth = 4; ctx.strokeStyle = haloColor; ctx.stroke();
+                drawBikeGlyph(ctx, c, c, '#e5e7eb');
+            }
+        },
+        {
+            name: 'campus-poi-parking',
+            draw: (ctx, s) => {
+                const c = s / 2;
+                ctx.beginPath(); ctx.arc(c, c, c - 3, 0, Math.PI * 2);
+                ctx.fillStyle = '#2B8AE2'; ctx.fill();
+                ctx.lineWidth = 4; ctx.strokeStyle = haloColor; ctx.stroke();
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 28px "Noto Sans", sans-serif';
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText('P', c + 0.5, c + 1);
+            }
+        },
+        {
+            name: 'campus-poi-bike',
+            draw: (ctx, s) => {
+                const c = s / 2;
+                ctx.beginPath(); ctx.arc(c, c, c - 3, 0, Math.PI * 2);
+                ctx.fillStyle = '#3D7A80'; ctx.fill();
+                ctx.lineWidth = 4; ctx.strokeStyle = haloColor; ctx.stroke();
+                drawBikeGlyph(ctx, c, c, '#ffffff');
+            }
+        }
+    ];
+
+    for (const sp of specs) {
+        const imgData = makeCircleIcon(64, sp.draw);
+        if (map.hasImage(sp.name)) {
+            map.removeImage(sp.name);
+        }
+        map.addImage(sp.name, imgData, { pixelRatio: 2 });
+    }
+}
+
+/**
+ * Eldönti, hogy látszódjanak-e a kampusz POI-k:
+ * - Csak campus nézetben (zoom < CAMPUS_OVERVIEW_ZOOM)
+ * - SOHA nem látszanak aktív navigáció / útvonaltervezés közben (multi-buildingnél sem)
+ */
+function updateCampusPoisVisibility() {
+    if (typeof map === 'undefined' || !map.getLayer) return;
+    const zoom = map.getZoom ? map.getZoom() : 18;
+    const isIndoorMode = zoom >= CAMPUS_OVERVIEW_ZOOM;
+
+    const navPhase = (typeof NavPanel !== 'undefined' && NavPanel.phase) ? String(NavPanel.phase) : 'idle';
+    const isNavActive = ['plan', 'route', 'nav', 'pick'].includes(navPhase) ||
+        Boolean(typeof _activeMultiBuildingRoute !== 'undefined' && _activeMultiBuildingRoute);
+
+    const vis = (!isIndoorMode && !isNavActive) ? 'visible' : 'none';
+    for (const id of CAMPUS_POI_LAYER_IDS) {
+        if (map.getLayer(id)) {
+            const cur = map.getLayoutProperty(id, 'visibility');
+            if (cur !== vis) {
+                map.setLayoutProperty(id, 'visibility', vis);
+            }
+        }
+    }
+}
+
+/**
+ * Betölti a data/campus_pois.json fájlt, feltölti a MapLibre forrásokat, és beköti a kattintást.
+ */
+async function loadCampusPois() {
+    try {
+        if (!_campusPoisData) {
+            const res = await fetch('./data/campus_pois.json');
+            if (!res.ok) return;
+            _campusPoisData = await res.json();
+            _campusPoisPoints = (_campusPoisData.features || []).filter(f => f.geometry && f.geometry.type === 'Point');
+            _campusPoisPolygons = (_campusPoisData.features || []).filter(f => f.geometry && f.geometry.type === 'Polygon');
+        }
+
+        if (map.getSource('campus-pois-points')) {
+            map.getSource('campus-pois-points').setData({ type: 'FeatureCollection', features: _campusPoisPoints });
+        }
+
+        updateCampusPoisVisibility();
+        refreshBubiLiveStatus();
+
+        if (!_campusPoiClickBound && typeof map !== 'undefined') {
+            _campusPoiClickBound = true;
+            map.on('mouseenter', 'campus-pois-transit-bubi', () => { map.getCanvas().style.cursor = 'pointer'; });
+            map.on('mouseleave', 'campus-pois-transit-bubi', () => { map.getCanvas().style.cursor = ''; });
+            map.on('zoom', updateCampusPoisVisibility);
+        }
+    } catch (err) {
+        console.warn('[CampusPOIs] Betöltési hiba:', err);
+    }
+}
+
+/**
+ * Élő MOL Bubi GBFS státusz (CORS *, API kulcs nélkül).
+ * A 0 biciklis állomások ikonját szürkére állítja a térképen.
+ */
+async function refreshBubiLiveStatus(force = false) {
+    const now = Date.now();
+    if (!force && now - _bubiLastFetchTs < 60000 && _bubiLiveMap.size > 0) return;
+    _bubiLastFetchTs = now;
+    try {
+        const res = await fetch('https://gbfs.urbansharing.com/molbubi.hu/station_status.json');
+        if (!res.ok) return;
+        const data = await res.json();
+        const stations = (data && data.data && data.data.stations) || [];
+        _bubiLiveMap.clear();
+        for (const s of stations) {
+            _bubiLiveMap.set(String(s.station_id), {
+                bikes: Number(s.num_bikes_available) || 0,
+                docks: Number(s.num_docks_available) || 0
+            });
+        }
+
+        let changed = false;
+        for (const f of _campusPoisPoints) {
+            if (f.properties && f.properties.poiType === 'bubi' && f.properties.bubiStationId) {
+                const st = _bubiLiveMap.get(String(f.properties.bubiStationId));
+                if (st) {
+                    const isEmpty = st.bikes === 0;
+                    if (f.properties.bubiEmpty !== isEmpty || f.properties.bubiBikes !== st.bikes) {
+                        f.properties.bubiBikes = st.bikes;
+                        f.properties.bubiDocks = st.docks;
+                        f.properties.bubiEmpty = isEmpty;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if (changed && typeof map !== 'undefined' && map.getSource('campus-pois-points')) {
+            map.getSource('campus-pois-points').setData({ type: 'FeatureCollection', features: _campusPoisPoints });
+        }
+    } catch (err) {
+        console.warn('[MOL Bubi GBFS] Élő státusz hiba:', err);
+    }
+}
+
+/**
+ * Megnyitja a meglévő bottom sheetet egy kampusz POI-hoz (parkoló, biciklitároló, Bubi, BKK megálló).
+ */
+function clearSelectedCampusPoi() {
+    if (typeof map !== 'undefined' && map.getSource && map.getSource('campus-pois-selected')) {
+        map.getSource('campus-pois-selected').setData({ type: 'FeatureCollection', features: [] });
+    }
+    const bs = document.getElementById('bottom-sheet');
+    if (bs) bs.classList.remove('campus-poi-mode');
+}
+
+function openCampusPoiSheet(feature) {
+    if (!feature || !feature.properties) return;
+    const p = feature.properties;
+    const coords = (feature.geometry && feature.geometry.type === 'Point') ? feature.geometry.coordinates : null;
+
+    const typeLabels = {
+        metro: _tPoi('poi.type.metro', 'Metróállomás (M4)'),
+        tram: _tPoi('poi.type.tram', 'Villamosmegálló'),
+        bus: _tPoi('poi.type.bus', 'Buszmegálló'),
+        bubi: _tPoi('poi.type.bubi', 'MOL Bubi állomás')
+    };
+
+    const stLive = (p.poiType === 'bubi' && p.bubiStationId) ? _bubiLiveMap.get(String(p.bubiStationId)) : null;
+    const poiFeature = {
+        type: 'Feature',
+        id: feature.id || p.id,
+        properties: {
+            ...p,
+            name: p.name || typeLabels[p.poiType] || 'POI',
+            level: '0',
+            isCampusPoi: true,
+            bubiEmpty: stLive ? (stLive.bikes === 0) : Boolean(p.bubiEmpty)
+        },
+        geometry: feature.geometry
+    };
+
+    // A kiválasztott POI nagyobb zoomon is látható maradjon
+    if (typeof map !== 'undefined' && map.getSource && map.getSource('campus-pois-selected')) {
+        map.getSource('campus-pois-selected').setData({ type: 'FeatureCollection', features: [poiFeature] });
+    }
+
+    // A meglévő openSheet(feature, skipFly=true) megnyitja a rendes bottom sheetet
+    if (typeof openSheet === 'function') {
+        openSheet(poiFeature, true);
+    }
+
+    // Szép flyTo a kiválasztott POI-ra
+    if (coords && typeof map !== 'undefined' && map.flyTo) {
+        map.flyTo({
+            center: coords,
+            zoom: Math.max(map.getZoom ? map.getZoom() : 16.5, 16.5),
+            duration: 600,
+            essential: true
+        });
+    }
+
+    const bs = document.getElementById('bottom-sheet');
+    if (bs) bs.classList.add('campus-poi-mode');
+
+    const subEl = document.getElementById('sheet-sub');
+    const dataCont = document.getElementById('room-data-container');
+    const poiCont = document.getElementById('poi-details-container');
+    const hoursRow = document.getElementById('poi-hours-row');
+    const webRow = document.getElementById('poi-website-row');
+    const bubiLiveEl = document.getElementById('poi-bubi-live');
+    const bkkEl = document.getElementById('poi-bkk-departures');
+    const noteEl = document.getElementById('room-note');
+    const metaEl = dataCont ? dataCont.querySelector('.room-meta') : null;
+    const galCont = document.getElementById('gallery-container');
+
+    if (subEl) subEl.textContent = typeLabels[p.poiType] || '';
+    if (hoursRow) hoursRow.style.display = 'none';
+    if (webRow) webRow.style.display = 'none';
+    if (noteEl) noteEl.style.display = 'none';
+    if (galCont) galCont.style.display = 'none';
+    if (metaEl) metaEl.style.display = 'none';
+    if (bubiLiveEl) { bubiLiveEl.style.display = 'none'; bubiLiveEl.innerHTML = ''; }
+    if (bkkEl) { bkkEl.style.display = 'none'; bkkEl.innerHTML = ''; }
+
+    // MOL Bubi egységes, színes státuszkártya
+    if (p.poiType === 'bubi' && bubiLiveEl) {
+        const bikes = stLive ? stLive.bikes : (typeof p.bubiBikes === 'number' ? p.bubiBikes : null);
+        const docks = stLive ? stLive.docks : (typeof p.bubiDocks === 'number' ? p.bubiDocks : null);
+        const total = (typeof bikes === 'number' && typeof docks === 'number' && (bikes + docks) > 0)
+            ? (bikes + docks)
+            : (Number(p.capacity) || 0);
+        const pct = (typeof bikes === 'number' && total > 0) ? Math.min(100, Math.round((bikes / total) * 100)) : 0;
+        const bikesDisplay = typeof bikes === 'number' ? bikes : '–';
+        const docksDisplay = typeof docks === 'number' ? docks : '–';
+        const isEmpty = bikes === 0;
+
+        bubiLiveEl.innerHTML = `
+            <div class="poi-bubi-card">
+                <div class="poi-bubi-metrics">
+                    <div class="poi-bubi-metric ${isEmpty ? 'is-empty' : 'is-bikes'}">
+                        <span class="material-symbols-outlined poi-bubi-icon">pedal_bike</span>
+                        <div class="poi-bubi-metric-text">
+                            <span class="poi-bubi-num">${bikesDisplay}</span>
+                            <span class="poi-bubi-lbl">${_tPoi('poi.bubi_bikes', 'szabad kerékpár')}</span>
+                        </div>
+                    </div>
+                    <div class="poi-bubi-divider"></div>
+                    <div class="poi-bubi-metric is-docks">
+                        <span class="material-symbols-outlined poi-bubi-icon">local_parking</span>
+                        <div class="poi-bubi-metric-text">
+                            <span class="poi-bubi-num">${docksDisplay}</span>
+                            <span class="poi-bubi-lbl">${_tPoi('poi.bubi_docks', 'szabad dokkoló')}</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="poi-bubi-bar-track">
+                    <div class="poi-bubi-bar-fill ${isEmpty ? 'is-empty' : ''}" style="width:${pct}%"></div>
+                </div>
+                ${total > 0 ? `<div class="poi-bubi-footer"><span class="poi-bubi-live-dot"></span><span>${_tPoi('poi.capacity', 'Kapacitás')}: ${total}</span></div>` : ''}
+            </div>
+        `;
+        bubiLiveEl.style.display = 'block';
+        refreshBubiLiveStatus(true);
+    }
+
+    // BKK FUTÁR élő indulások (on-demand kattintásra)
+    if (['metro', 'tram', 'bus'].includes(p.poiType) && bkkEl && coords) {
+        bkkEl.style.display = 'flex';
+        _loadBkkDeparturesInto(bkkEl, coords[1], coords[0], p.poiType, p.name);
+    }
+
+    if (poiCont) poiCont.style.display = 'block';
+    if (dataCont) dataCont.style.display = 'block';
+}
+
+async function _loadBkkDeparturesInto(container, lat, lon, poiType, stopName, force = false) {
+    const modeMap = { metro: 'SUBWAY', tram: 'TRAM', bus: 'BUS' };
+    const mode = modeMap[poiType] || '';
+    const cacheKey = `${lat.toFixed(4)}|${lon.toFixed(4)}|${mode}`;
+    const bkkFallbackUrl = `https://go.bkk.hu/?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`;
+
+    const renderFallback = (msg) => {
+        container.innerHTML = `
+            <div class="poi-bkk-fallback">
+                <span>${msg}</span>
+                <a href="${bkkFallbackUrl}" target="_blank" rel="noopener">BudapestGO ↗</a>
+            </div>`;
+    };
+
+    const cached = _bkkCache.get(cacheKey);
+    if (!force && cached && Date.now() - cached.ts < 25000) {
+        _renderBkkGroups(container, cached.data, lat, lon, poiType, stopName, bkkFallbackUrl);
+        return;
+    }
+
+    container.innerHTML = `<div class="poi-bkk-header"><span>${_tPoi('poi.bkk_loading', 'Élő indulások betöltése...')}</span></div>`;
+
+    try {
+        const res = await fetch(`/api/bkk?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&mode=${mode}`);
+        if (!res.ok) {
+            renderFallback(_tPoi('poi.bkk_unavailable', 'Élő indulások jelenleg nem elérhetők'));
+            return;
+        }
+        const data = await res.json();
+        _bkkCache.set(cacheKey, { ts: Date.now(), data });
+        _renderBkkGroups(container, data, lat, lon, poiType, stopName, bkkFallbackUrl);
+    } catch (e) {
+        renderFallback(_tPoi('poi.bkk_unavailable', 'Élő indulások jelenleg nem elérhetők'));
+    }
+}
+
+function _renderBkkGroups(container, data, lat, lon, poiType, stopName, fallbackUrl) {
+    if (!data || data.configured === false) {
+        container.innerHTML = `
+            <div class="poi-bkk-fallback">
+                <span>${_tPoi('poi.bkk_not_configured', 'Élő BKK menetrend (BudapestGO)')}</span>
+                <a href="${fallbackUrl}" target="_blank" rel="noopener">BudapestGO ↗</a>
+            </div>`;
+        return;
+    }
+
+    const groups = data.groups || [];
+    if (groups.length === 0) {
+        container.innerHTML = `
+            <div class="poi-bkk-fallback">
+                <span>${_tPoi('poi.bkk_no_departures', 'Nincs közelgő indulás')}</span>
+                <a href="${fallbackUrl}" target="_blank" rel="noopener">BudapestGO ↗</a>
+            </div>`;
+        return;
+    }
+
+    const rowsHtml = groups.map(g => {
+        const bg = g.color || (g.type === 'TRAM' ? '#FFD800' : (g.type === 'SUBWAY' ? '#009B48' : '#009EE3'));
+        const fg = g.textColor || (g.type === 'TRAM' ? '#111111' : '#ffffff');
+        const timesHtml = (g.departures || []).map(d => {
+            const txt = d.mins <= 0 ? _tPoi('poi.bkk_now', 'most') : `${d.mins}'`;
+            return `<span class="${d.realtime ? 'poi-bkk-time-rt' : ''}">${txt}</span>`;
+        }).join('');
+        return `
+            <div class="poi-bkk-row">
+                <span class="poi-bkk-badge" style="background:${bg};color:${fg};">${g.routeShortName}</span>
+                <span class="poi-bkk-headsign" title="${g.headsign}">→ ${g.headsign}</span>
+                <span class="poi-bkk-times">${timesHtml}</span>
+            </div>`;
+    }).join('');
+
+    container.innerHTML = `
+        <div class="poi-bkk-header">
+            <span>${_tPoi('poi.bkk_departures_title', 'Következő indulások')}</span>
+            <button type="button" class="poi-bkk-refresh-btn" id="poi-bkk-refresh-btn">↻ ${_tPoi('poi.refresh', 'Frissítés')}</button>
+        </div>
+        ${rowsHtml}`;
+
+    const btn = container.querySelector('#poi-bkk-refresh-btn');
+    if (btn) {
+        btn.addEventListener('click', () => _loadBkkDeparturesInto(container, lat, lon, poiType, stopName, true));
+    }
+}

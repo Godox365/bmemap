@@ -234,7 +234,29 @@
     "atm": "ATM",
     "toilet": "Restroom",
     "stairs": "Stairs",
-    "elevator": "Elevator"
+    "elevator": "Elevator",
+    "type": {
+      "metro": "Metro station (M4)",
+      "tram": "Tram stop",
+      "bus": "Bus stop",
+      "bubi": "MOL Bubi station",
+      "parking": "Car parking",
+      "bicycle_parking": "Bicycle parking"
+    },
+    "capacity": "Capacity",
+    "covered": "Covered",
+    "fee_yes": "Paid",
+    "fee_no": "Free",
+    "parking_restricted_warning": "Warning: this parking lot requires a permit / authorization!",
+    "bubi_bikes": "Available bikes",
+    "bubi_docks": "Available docks",
+    "bkk_loading": "Loading live departures...",
+    "bkk_unavailable": "Live departures currently unavailable",
+    "bkk_not_configured": "Live BKK timetable (BudapestGO)",
+    "bkk_no_departures": "No upcoming departures",
+    "bkk_now": "now",
+    "bkk_departures_title": "Next departures",
+    "refresh": "Refresh"
   },
   "toilets": {
     "female": "Women's Restroom",
