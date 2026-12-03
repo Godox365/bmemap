@@ -632,6 +632,42 @@ function generateSearchIndex(dataDir = './data') {
         }
     }
 
+    // Kampusz kültéri POI-k (megállók, Bubi, parkolók, biciklitárolók) hozzáadása
+    const campusPoisPath = path.join(dataDir, 'campus_pois.json');
+    if (fs.existsSync(campusPoisPath)) {
+        try {
+            const poisData = JSON.parse(fs.readFileSync(campusPoisPath, 'utf8'));
+            const altByType = {
+                metro: 'metró metro M4 állomás megálló',
+                tram: 'villamos tram megálló BKK',
+                bus: 'busz bus megálló BKK',
+                bubi: 'MOL Bubi bubi kerékpár bicikli kölcsönző bike'
+            };
+            for (const f of poisData.features || []) {
+                if (!f.geometry || f.geometry.type !== 'Point') continue;
+                const p = f.properties || {};
+                const [lon, lat] = f.geometry.coordinates;
+                const typeAlt = altByType[p.poiType] || '';
+                const name = p.name || p.defaultName || '';
+                if (!name) continue;
+                searchIndex.push({
+                    id: f.id || p.id,
+                    b: 'CAMPUS',
+                    ref: '',
+                    name: name,
+                    alt: `${name} ${typeAlt} ${p.routes || ''}`.trim(),
+                    lvl: '0',
+                    isCampusPoi: true,
+                    poiType: p.poiType,
+                    lat: Number(lat.toFixed(6)),
+                    lon: Number(lon.toFixed(6))
+                });
+            }
+        } catch (e) {
+            console.warn(`Hiba a campus_pois.json olvasásakor: ${e.message}`);
+        }
+    }
+
     const outputFile = path.join(dataDir, 'search_index.json');
     const indexStr = JSON.stringify(searchIndex);
     fs.writeFileSync(outputFile, indexStr, 'utf8');
@@ -765,7 +801,349 @@ async function updateCampusPaths(dataDir = './data') {
     }
 }
 
+/**
+ * Overpass QL lekérdezés a kampusz kültéri BKK megállóihoz.
+ */
+function buildCampusPoisQuery() {
+    const polyStr = CAMPUS_PATHS_POLYGON.map(([lat, lon]) => `${lat} ${lon}`).join(' ');
+    return `[out:json][timeout:60];
+        (
+            node["highway"="bus_stop"](poly:"${polyStr}");
+            node["railway"="tram_stop"](poly:"${polyStr}");
+            node["railway"="subway_entrance"](poly:"${polyStr}");
+            node["station"="subway"](poly:"${polyStr}");
+        );
+        out body;`;
+}
+
+/**
+ * Haversine távolság méterben két [lon, lat] pont között.
+ */
+function haversineMeters(lon1, lat1, lon2, lat2) {
+    const R = 6371000;
+    const toRad = d => d * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/**
+ * Lekéri a MOL Bubi GBFS állomáslistát és a kampusz poligonjára szűri (capacity >= 5).
+ */
+async function fetchMolBubiStations() {
+    const url = 'https://gbfs.urbansharing.com/molbubi.hu/station_information.json';
+    const res = await fetch(url, { headers: { 'User-Agent': 'BMEmap-Updater/1.0' } });
+    if (!res.ok) throw new Error(`MOL Bubi GBFS HTTP ${res.status}`);
+    const data = await res.json();
+    const stations = (data && data.data && data.data.stations) || [];
+    const campusRing = CAMPUS_PATHS_POLYGON.map(([lat, lon]) => [lon, lat]);
+    return stations.filter(s =>
+        typeof s.lat === 'number' &&
+        typeof s.lon === 'number' &&
+        (Number(s.capacity) || 0) >= 5 &&
+        pointInPoly([s.lon, s.lat], campusRing)
+    );
+}
+
+/**
+ * Átalakítja az OSM és MOL Bubi adatokat egységes campus_pois.json GeoJSON-ná.
+ */
+function convertOsmAndBubiToCampusPois(osmData, bubiStations = []) {
+    const nodes = new Map();
+    for (const el of osmData.elements || []) {
+        if (el.type === 'node') nodes.set(el.id, [el.lon, el.lat]);
+    }
+
+    const features = [];
+    const bikeNodes = [];
+    const transitRaw = [];
+
+    const round6 = v => Math.round(v * 1e6) / 1e6;
+    const centroidOfRing = ring => {
+        if (!ring || ring.length === 0) return null;
+        const pts = (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1])
+            ? ring.slice(0, -1) : ring;
+        let sx = 0, sy = 0;
+        for (const p of pts) { sx += p[0]; sy += p[1]; }
+        return [round6(sx / pts.length), round6(sy / pts.length)];
+    };
+
+    for (const el of osmData.elements || []) {
+        const t = el.tags || {};
+        if (!Object.keys(t).length) continue;
+
+        // 1. Autós parkolók
+        if (t.amenity === 'parking') {
+            const pType = (t.parking || '').toLowerCase();
+            if (pType === 'street_side' || pType === 'lane') continue;
+            const cap = t.capacity ? parseInt(t.capacity, 10) : null;
+            if (cap !== null && !Number.isNaN(cap) && cap <= 2) continue;
+
+            const access = (t.access || '').toLowerCase();
+            const isRestricted = ['private', 'permit', 'customers', 'employees', 'no'].includes(access);
+            const fee = t.fee === 'yes' ? true : (t.fee === 'no' ? false : null);
+            const id = `poi_parking_${el.type}_${el.id}`;
+            const name = t.name || (isRestricted ? 'BME parkoló' : 'Parkoló');
+
+            let center = null;
+            if (el.type === 'way' && Array.isArray(el.nodes) && el.nodes.length >= 4) {
+                const ring = el.nodes.map(nid => nodes.get(nid)).filter(Boolean);
+                if (ring.length >= 4) {
+                    if (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1]) {
+                        ring.push(ring[0]);
+                    }
+                    center = centroidOfRing(ring);
+                    features.push({
+                        type: 'Feature',
+                        id: `${id}_area`,
+                        properties: {
+                            id: `${id}_area`,
+                            parentId: id,
+                            poiType: 'parking',
+                            isArea: true,
+                            isRestricted
+                        },
+                        geometry: { type: 'Polygon', coordinates: [ring.map(([x, y]) => [round6(x), round6(y)])] }
+                    });
+                }
+            } else if (el.type === 'node') {
+                center = [round6(el.lon), round6(el.lat)];
+            }
+
+            if (center) {
+                features.push({
+                    type: 'Feature',
+                    id,
+                    properties: {
+                        id,
+                        poiType: 'parking',
+                        name,
+                        capacity: Number.isNaN(cap) ? null : cap,
+                        access: access || 'yes',
+                        isRestricted,
+                        fee,
+                        covered: t.covered === 'yes' || pType === 'underground' || pType === 'multi-storey',
+                        parkingType: pType || 'surface'
+                    },
+                    geometry: { type: 'Point', coordinates: center }
+                });
+            }
+            continue;
+        }
+
+        // 2. Kerékpártárolók
+        if (t.amenity === 'bicycle_parking') {
+            const cap = t.capacity ? parseInt(t.capacity, 10) : null;
+            const covered = t.covered === 'yes';
+            if (el.type === 'way' && Array.isArray(el.nodes) && el.nodes.length >= 4) {
+                const ring = el.nodes.map(nid => nodes.get(nid)).filter(Boolean);
+                if (ring.length >= 4) {
+                    if (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1]) {
+                        ring.push(ring[0]);
+                    }
+                    const center = centroidOfRing(ring);
+                    const id = `poi_bike_way_${el.id}`;
+                    features.push({
+                        type: 'Feature',
+                        id: `${id}_area`,
+                        properties: { id: `${id}_area`, parentId: id, poiType: 'bicycle_parking', isArea: true },
+                        geometry: { type: 'Polygon', coordinates: [ring.map(([x, y]) => [round6(x), round6(y)])] }
+                    });
+                    features.push({
+                        type: 'Feature',
+                        id,
+                        properties: {
+                            id,
+                            poiType: 'bicycle_parking',
+                            name: t.name || 'Kerékpártároló',
+                            capacity: Number.isNaN(cap) ? null : cap,
+                            covered
+                        },
+                        geometry: { type: 'Point', coordinates: center }
+                    });
+                }
+            } else if (el.type === 'node') {
+                bikeNodes.push({
+                    id: el.id,
+                    lon: el.lon,
+                    lat: el.lat,
+                    name: t.name || null,
+                    capacity: Number.isNaN(cap) ? null : cap,
+                    covered
+                });
+            }
+            continue;
+        }
+
+        // 3. Tömegközlekedési megállók (csak node)
+        if (el.type === 'node') {
+            let transitType = null;
+            if (t.station === 'subway' || t.railway === 'subway_entrance') transitType = 'metro';
+            else if (t.railway === 'tram_stop') transitType = 'tram';
+            else if (t.highway === 'bus_stop') transitType = 'bus';
+
+            if (transitType) {
+                let name = (t.name || '').trim();
+                if (!name && transitType === 'metro') name = 'Szent Gellért tér – Műegyetem';
+                if (!name) continue;
+                transitRaw.push({
+                    id: el.id,
+                    lon: el.lon,
+                    lat: el.lat,
+                    poiType: transitType,
+                    name,
+                    bkkStopId: t['ref:BKK'] || t['gtfs:stop_id'] || t.ref || null,
+                    routes: t.route_ref || t.lines || null
+                });
+            }
+        }
+    }
+
+    // Közeli (<= 9m) kerékpártároló node-ok összevonása
+    const usedBike = new Array(bikeNodes.length).fill(false);
+    for (let i = 0; i < bikeNodes.length; i++) {
+        if (usedBike[i]) continue;
+        usedBike[i] = true;
+        const cluster = [bikeNodes[i]];
+        for (let j = i + 1; j < bikeNodes.length; j++) {
+            if (usedBike[j]) continue;
+            const d = haversineMeters(bikeNodes[i].lon, bikeNodes[i].lat, bikeNodes[j].lon, bikeNodes[j].lat);
+            if (d <= 9) {
+                usedBike[j] = true;
+                cluster.push(bikeNodes[j]);
+            }
+        }
+        const avgLon = round6(cluster.reduce((s, c) => s + c.lon, 0) / cluster.length);
+        const avgLat = round6(cluster.reduce((s, c) => s + c.lat, 0) / cluster.length);
+        const caps = cluster.map(c => c.capacity).filter(c => typeof c === 'number' && c > 0);
+        const totalCap = caps.length > 0 ? caps.reduce((a, b) => a + b, 0) : null;
+        const covered = cluster.some(c => c.covered);
+        const named = cluster.find(c => c.name);
+        const id = `poi_bike_${cluster[0].id}`;
+        features.push({
+            type: 'Feature',
+            id,
+            properties: {
+                id,
+                poiType: 'bicycle_parking',
+                name: named ? named.name : 'Kerékpártároló',
+                capacity: totalCap,
+                covered,
+                mergedCount: cluster.length
+            },
+            geometry: { type: 'Point', coordinates: [avgLon, avgLat] }
+        });
+    }
+
+    // Azonos nevű és típusú tömegközlekedési megállók összevonása (pl. 2 oldal, M4 lejáratok)
+    const normStopName = s => String(s || '')
+        .toLowerCase()
+        .replace(/[–—-]/g, ' ')
+        .replace(/\bm4\b|\bmetró\b|\bmetro\b/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const transitGroups = [];
+    for (const stop of transitRaw) {
+        const key = `${stop.poiType}|${normStopName(stop.name)}`;
+        let group = transitGroups.find(g =>
+            g.key === key &&
+            haversineMeters(g.lon, g.lat, stop.lon, stop.lat) <= 250
+        );
+        if (!group) {
+            group = { key, poiType: stop.poiType, name: stop.name, lon: stop.lon, lat: stop.lat, items: [] };
+            transitGroups.push(group);
+        }
+        group.items.push(stop);
+    }
+
+    for (const g of transitGroups) {
+        const avgLon = round6(g.items.reduce((s, x) => s + x.lon, 0) / g.items.length);
+        const avgLat = round6(g.items.reduce((s, x) => s + x.lat, 0) / g.items.length);
+        const bkkStopIds = [...new Set(g.items.map(x => x.bkkStopId).filter(Boolean))];
+        const routeSet = new Set();
+        g.items.forEach(x => {
+            if (x.routes) String(x.routes).split(/[;,]/).map(r => r.trim()).filter(Boolean).forEach(r => routeSet.add(r));
+        });
+        const id = `poi_${g.poiType}_${g.items[0].id}`;
+        features.push({
+            type: 'Feature',
+            id,
+            properties: {
+                id,
+                poiType: g.poiType,
+                name: g.name,
+                bkkStopIds,
+                routes: [...routeSet].join(', '),
+                platformCount: g.items.length
+            },
+            geometry: { type: 'Point', coordinates: [avgLon, avgLat] }
+        });
+    }
+
+    // 4. MOL Bubi állomások (GBFS)
+    for (const s of bubiStations) {
+        const id = `poi_bubi_${s.station_id}`;
+        features.push({
+            type: 'Feature',
+            id,
+            properties: {
+                id,
+                poiType: 'bubi',
+                name: s.name || 'MOL Bubi',
+                bubiStationId: String(s.station_id),
+                capacity: Number(s.capacity) || null
+            },
+            geometry: { type: 'Point', coordinates: [round6(s.lon), round6(s.lat)] }
+        });
+    }
+
+    return {
+        type: 'FeatureCollection',
+        features
+    };
+}
+
+/**
+ * Letölti és elmenti a kampusz kültéri POI-jait (data/campus_pois.json).
+ */
+async function updateCampusPois(dataDir = './data') {
+    console.log("\n📍 KAMPUSZ KÜLTÉRI POI-K LETÖLTÉSE (OSM + MOL BUBI)...");
+    const query = buildCampusPoisQuery();
+    try {
+        const [osmData, bubiStations] = await Promise.all([
+            fetchWithFallback(query),
+            fetchMolBubiStations().catch(err => {
+                console.warn(`⚠️ MOL Bubi GBFS letöltési hiba: ${err.message}`);
+                return [];
+            })
+        ]);
+        const geoJson = convertOsmAndBubiToCampusPois(osmData, bubiStations);
+        const outputPath = path.join(dataDir, 'campus_pois.json');
+        const jsonStr = JSON.stringify(geoJson);
+        fs.writeFileSync(outputPath, jsonStr, 'utf8');
+        const sizeKb = (Buffer.byteLength(jsonStr, 'utf8') / 1024).toFixed(1);
+        const pts = geoJson.features.filter(f => f.geometry.type === 'Point');
+        const polys = geoJson.features.filter(f => f.geometry.type === 'Polygon');
+        console.log(`💾 Mentve: ${outputPath.padEnd(26)} (${pts.length} pont, ${polys.length} poligon, ${sizeKb} KB)`);
+        return geoJson;
+    } catch (err) {
+        console.error(`💥 Hiba a kampusz POI-k frissítése közben: ${err.message}`);
+        console.log(`⏭️ Megtartjuk a korábbi campus_pois.json fájlt.`);
+        return null;
+    }
+}
+
 async function updateMaps() {
+    if (process.argv.includes('--pois-only')) {
+        if (!fs.existsSync('./data')) fs.mkdirSync('./data');
+        await updateCampusPois('./data');
+        generateSearchIndex('./data');
+        return;
+    }
+
     if (process.argv.includes('--paths-only')) {
         if (!fs.existsSync('./data')) fs.mkdirSync('./data');
         await updateCampusPaths('./data');
@@ -823,6 +1201,9 @@ async function updateMaps() {
             const sizeKb = (Buffer.byteLength(jsonStr) / 1024).toFixed(1);
             console.log(`💾 Mentve: ${filename.padEnd(22)} (${features.length} elem, ${sizeKb} KB)`);
         }
+
+        // Kampusz kültéri POI-k frissítése
+        await updateCampusPois('./data');
 
         // Globális keresési index generálása
         generateSearchIndex('./data');
