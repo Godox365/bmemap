@@ -50,6 +50,8 @@ export async function onRequestGet(context) {
     }
 
     const bkkUrl = new URL('https://futar.bkk.hu/api/query/v1/ws/otp/api/where/arrivals-and-departures-for-location.json');
+    bkkUrl.searchParams.set('version', '3');
+    bkkUrl.searchParams.set('includeReferences', 'routes,trips');
     bkkUrl.searchParams.set('lat', lat.toFixed(6));
     bkkUrl.searchParams.set('lon', lon.toFixed(6));
     bkkUrl.searchParams.set('radius', String(radius));
@@ -73,23 +75,43 @@ export async function onRequestGet(context) {
 
         const payload = await res.json();
         const nowSec = Math.floor((payload.currentTime || Date.now()) / 1000);
-        const entry = payload.data && payload.data.entry;
-        const refs = (payload.data && payload.data.references) || {};
+        const dataObj = payload.data || {};
+        const refs = dataObj.references || {};
         const trips = refs.trips || {};
         const routes = refs.routes || {};
-        const stopTimes = (entry && entry.stopTimes) || [];
+
+        // arrivals-and-departures-for-location returns data.list (grouped by route/headsign with stopTimes[]),
+        // while arrivals-and-departures-for-stop returns data.entry.stopTimes[]. Support both!
+        const rawStopTimes = [];
+        if (Array.isArray(dataObj.list)) {
+            for (const item of dataObj.list) {
+                if (Array.isArray(item.stopTimes)) {
+                    for (const st of item.stopTimes) {
+                        rawStopTimes.push({
+                            ...st,
+                            _routeId: st.routeId || item.routeId,
+                            _headsign: st.stopHeadsign || item.headsign
+                        });
+                    }
+                } else if (item.tripId || item.departureTime || item.predictedDepartureTime) {
+                    rawStopTimes.push(item);
+                }
+            }
+        }
+        if (dataObj.entry && Array.isArray(dataObj.entry.stopTimes)) {
+            rawStopTimes.push(...dataObj.entry.stopTimes);
+        }
 
         const groupMap = new Map();
 
-        for (const st of stopTimes) {
-            const trip = trips[st.tripId];
-            if (!trip) continue;
-            const route = routes[trip.routeId];
+        for (const st of rawStopTimes) {
+            const trip = st.tripId ? trips[st.tripId] : null;
+            const routeId = (trip && trip.routeId) || st._routeId || st.routeId;
+            const route = routeId ? routes[routeId] : null;
             if (!route) continue;
 
             const routeType = String(route.type || '').toUpperCase();
             if (mode && routeType !== mode) {
-                // Allow NIGHT_BUS / TROLLEYBUS under BUS if needed
                 if (!(mode === 'BUS' && (routeType === 'TROLLEYBUS' || routeType === 'NIGHT_BUS'))) {
                     continue;
                 }
@@ -98,7 +120,7 @@ export async function onRequestGet(context) {
             const depEpoch = st.predictedDepartureTime || st.departureTime || st.predictedArrivalTime || st.arrivalTime;
             if (!depEpoch) continue;
             const mins = Math.max(0, Math.round((depEpoch - nowSec) / 60));
-            const headsign = st.stopHeadsign || trip.tripHeadsign || '';
+            const headsign = st._headsign || st.stopHeadsign || (trip && trip.tripHeadsign) || '';
             const shortName = route.shortName || route.id || '?';
             const key = `${shortName}|${headsign}`;
 
