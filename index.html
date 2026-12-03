@@ -275,6 +275,19 @@
                     </div>
                 </div>
 
+                <div class="settings-section" id="auto-building-toggle-section">
+                    <div class="cache-row">
+                        <div class="cache-row-info">
+                            <label style="margin-bottom: 0;" data-i18n="settings.auto_building_title">Automatikus épületfelismerés</label>
+                            <div class="settings-hint" data-i18n="settings.auto_building_hint">Induláskor a GPS alapján felajánlja a legközelebbi épületet.</div>
+                        </div>
+                        <label class="m3-switch" data-i18n-aria="settings.auto_building_title" aria-label="Automatikus épületfelismerés">
+                            <input type="checkbox" id="toggle-auto-building" onchange="setAutoBuildingSwitchMode(this.checked)">
+                            <span class="m3-switch-track"><span class="m3-switch-thumb"></span></span>
+                        </label>
+                    </div>
+                </div>
+
     
                 <div class="settings-footer">
                     <button class="btn-bug-report" onclick="window.open('https://forms.gle/cvfTFWLUU3nTXNmv9', '_blank')">
@@ -594,6 +607,20 @@
     <div class="announcement-pill-actions">
         <button id="announcement-pill-action-btn" class="announcement-pill-btn" style="display: none;"></button>
         <button id="announcement-pill-close-btn" class="announcement-pill-close" onclick="dismissAnnouncementPill()" data-i18n-aria="common.close" aria-label="Bezárás">
+            <span class="material-symbols-outlined">close</span>
+        </button>
+    </div>
+</div>
+
+<!-- ÉPÜLETJAVASLAT SÁV (GPS FLOATING PILL) -->
+<div id="building-suggest-pill" class="announcement-pill building-suggest-pill" role="status" aria-live="polite">
+    <div class="announcement-pill-content">
+        <span class="material-symbols-outlined building-suggest-pill-icon" aria-hidden="true">my_location</span>
+        <span class="announcement-pill-text" id="building-suggest-pill-text"></span>
+    </div>
+    <div class="announcement-pill-actions">
+        <button id="building-suggest-pill-action-btn" class="announcement-pill-btn" data-i18n="building_suggest.switch">Váltás</button>
+        <button id="building-suggest-pill-close-btn" class="announcement-pill-close" onclick="dismissBuildingSuggestionPill()" data-i18n-aria="common.close" aria-label="Bezárás">
             <span class="material-symbols-outlined">close</span>
         </button>
     </div>

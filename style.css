@@ -293,6 +293,12 @@
             background: var(--color-ui-active) !important; 
             color: var(--color-ui-active-text) !important; 
         }
+        .option.option-nearest {
+            border-bottom: 1px solid var(--border-color);
+        }
+        .option.option-nearest .material-symbols-outlined {
+            color: var(--color-ui-active);
+        }
 
         #search-wrapper { 
             flex-grow: 1; pointer-events: auto; position: relative; width: 100%; 
@@ -2054,6 +2060,7 @@ body.embed-mode #custom-modal,
 body.embed-mode #loader,
 body.embed-mode #toast-notification,
 body.embed-mode #announcement-pill,
+body.embed-mode #building-suggest-pill,
 body.embed-mode .sr-only,
 body.embed-mode footer {
     display: none !important;
@@ -2651,6 +2658,20 @@ body:not(.embed-mode) .embed-info-bar {
 .announcement-pill-close:hover {
     background: var(--bg-button-glass-hover);
     color: var(--text-main);
+}
+
+.building-suggest-pill {
+    z-index: 4001;
+}
+
+.building-suggest-pill.stacked-above-announcement {
+    bottom: max(80px, calc(72px + env(safe-area-inset-bottom, 0px)));
+}
+
+.building-suggest-pill-icon {
+    font-size: 18px;
+    color: var(--color-ui-active);
+    flex-shrink: 0;
 }
 
 @media (max-width: 480px) {

@@ -19,6 +19,7 @@
     "unknown": "Ismeretlen",
     "building_name": "{name} Épület",
     "campus_overview": "BME Kampusz",
+    "nearest_building": "Legközelebbi épület",
     "back": "Vissza"
   },
   "search": {
@@ -65,6 +66,8 @@
     "cache_clear_photos": "Fotók törlése",
     "popups_title": "In-app bejelentések",
     "popups_hint": "Nem küld push értesítéseket.",
+    "auto_building_title": "Automatikus épületfelismerés",
+    "auto_building_hint": "Induláskor a GPS alapján felajánlja a legközelebbi épületet.",
     "bug_report": "Hiba jelentése",
     "reset_settings": "Beállítások alaphelyzetbe állítása",
     "impressum_link": "Impresszum & Jogi Nyilatkozat"
@@ -112,6 +115,11 @@
     "fav_added": "Hozzáadva a kedvencekhez!",
     "fav_removed": "Eltávolítva a kedvencekből!",
     "building_detected": "{building} észlelve",
+    "locating_building": "Helymeghatározás...",
+    "already_nearest_building": "Már itt vagy: {building}",
+    "too_far_from_campus": "Túl messze a kampusztól",
+    "location_unavailable": "Helymeghatározás sikertelen",
+    "location_inaccurate": "Gyenge GPS-jel",
     "offline_fallback": "Offline mód: Nem sikerült frissíteni a szerverről.",
     "no_search_results": "Nincs találat erre a kifejezésre.",
     "poi_not_in_building": "Nincs {poi} a(z) {building} épületben!",
@@ -121,6 +129,10 @@
     "coords_copied": "Koordináták másolva!",
     "pin_too_far_for_nav": "A kijelölt pont túl messze van a folyosóktól az útvonaltervezéshez.",
     "installed": "BMEmap sikeresen telepítve!"
+  },
+  "building_suggest": {
+    "nearby": "A(z) {building} közelében vagy",
+    "switch": "Váltás"
   },
   "alerts": {
     "place_not_found": "Ez a hely ebben az épületben nem található (vagy még nem töltött be).",

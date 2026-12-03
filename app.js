@@ -1757,6 +1757,13 @@ const APP_SETTINGS = {
         } catch (e) {
             return true;
         }
+    })(),
+    autoBuildingSwitch: (() => {
+        try {
+            return localStorage.getItem('pref_auto_building_switch') !== 'false';
+        } catch (e) {
+            return true;
+        }
     })()
 };
 
@@ -4312,6 +4319,11 @@ function updateSettingsUI() {
     const toggle = document.getElementById('toggle-popups');
     if (toggle) toggle.checked = APP_SETTINGS.popupsEnabled !== false;
 
+    const autoBuildingToggle = document.getElementById('toggle-auto-building');
+    if (autoBuildingToggle) autoBuildingToggle.checked = APP_SETTINGS.autoBuildingSwitch !== false;
+    const autoBuildingSection = document.getElementById('auto-building-toggle-section');
+    if (autoBuildingSection) autoBuildingSection.style.display = isMobileDevice() ? '' : 'none';
+
     updateNewsPreviewCard();
 }
 
@@ -4916,8 +4928,11 @@ function resetSettings() {
     APP_SETTINGS.elevatorMode = 'balanced';
     APP_SETTINGS.toiletMode = 'all';
     APP_SETTINGS.popupsEnabled = true;
+    APP_SETTINGS.autoBuildingSwitch = true;
     try {
         localStorage.removeItem('pref_popups_enabled');
+        localStorage.removeItem('pref_auto_building_switch');
+        localStorage.removeItem('pref_last_building');
     } catch (e) {}
     updateSettingsUI();
     buildRoutingGraph();
@@ -5466,74 +5481,278 @@ if (typeof window !== 'undefined') {
 
 
 /**
- * GPS alapú, automatikus épületválasztó funkció (kizárólag mobil eszközökre).
- * Ha a felhasználó mobilról böngészik, és a helymeghatározás engedélyezett,
- * a funkció kiszámítja a felhasználó távolságát az összes definiált épülettől.
- * Ha a felhasználó egy másik épület (pl. 'Q') közelében van (1000 méteren belül), 
- * mint az alapértelmezetten betöltött (pl. 'K'), a rendszer automatikusan 
- * átvált a közelebbi épületre.
- * Fontos: Nem írja felül a betöltést, ha az URL-ben megosztási kód (Deep Link) szerepel.
+ * Beállítja a GPS-alapú automatikus épületfelismerés módját.
+ */
+function setAutoBuildingSwitchMode(enabled) {
+    APP_SETTINGS.autoBuildingSwitch = Boolean(enabled);
+    try {
+        localStorage.setItem('pref_auto_building_switch', APP_SETTINGS.autoBuildingSwitch ? 'true' : 'false');
+    } catch (e) {}
+    if (!APP_SETTINGS.autoBuildingSwitch) {
+        dismissBuildingSuggestionPill();
+    }
+    updateSettingsUI();
+}
+
+const AUTO_SWITCH_CONFIG = {
+    MAX_DIST_METERS: 300,
+    MAX_ACCURACY_METERS: 150,
+    SILENT_SWITCH_WINDOW_MS: 2000,
+    PILL_AUTO_DISMISS_MS: 8000
+};
+
+let _userInteractedSinceBoot = false;
+let _autoSwitchInteractionTracked = false;
+let _currentSuggestedBuildingKey = null;
+let _buildingSuggestPillTimer = null;
+
+function markUserInteractedForAutoSwitch() {
+    _userInteractedSinceBoot = true;
+}
+
+function _initAutoSwitchInteractionTracker() {
+    if (_autoSwitchInteractionTracked || typeof document === 'undefined') return;
+    _autoSwitchInteractionTracked = true;
+
+    const onInteract = () => {
+        _userInteractedSinceBoot = true;
+    };
+
+    ['pointerdown', 'touchstart', 'wheel', 'keydown'].forEach(evt => {
+        document.addEventListener(evt, onInteract, { once: true, capture: true, passive: true });
+    });
+
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) {
+        searchInput.addEventListener('focus', onInteract, { once: true });
+    }
+}
+
+function showBuildingSuggestionPill(buildingKey) {
+    if (typeof document === 'undefined' || !buildingKey || !BUILDINGS[buildingKey]) return;
+    const pill = document.getElementById('building-suggest-pill');
+    const textEl = document.getElementById('building-suggest-pill-text');
+    const actionBtn = document.getElementById('building-suggest-pill-action-btn');
+    if (!pill || !textEl || !actionBtn) return;
+
+    _currentSuggestedBuildingKey = buildingKey;
+
+    const buildingName = getBuildingName(buildingKey);
+    textEl.innerText = typeof t === 'function'
+        ? t('building_suggest.nearby', { building: buildingName })
+        : `A(z) ${buildingName} közelében vagy`;
+
+    actionBtn.innerText = typeof t === 'function' ? t('building_suggest.switch') : 'Váltás';
+    actionBtn.onclick = () => {
+        const target = _currentSuggestedBuildingKey;
+        dismissBuildingSuggestionPill();
+        if (target && target !== currentBuildingKey) {
+            changeBuilding(target);
+        }
+    };
+
+    const announcementPill = document.getElementById('announcement-pill');
+    const isAnnouncementVisible = Boolean(announcementPill && announcementPill.classList.contains('visible'));
+    pill.classList.toggle('stacked-above-announcement', isAnnouncementVisible);
+    pill.classList.add('visible');
+
+    if (_buildingSuggestPillTimer) clearTimeout(_buildingSuggestPillTimer);
+    _buildingSuggestPillTimer = setTimeout(() => {
+        dismissBuildingSuggestionPill();
+    }, AUTO_SWITCH_CONFIG.PILL_AUTO_DISMISS_MS);
+}
+
+function dismissBuildingSuggestionPill() {
+    if (_buildingSuggestPillTimer) {
+        clearTimeout(_buildingSuggestPillTimer);
+        _buildingSuggestPillTimer = null;
+    }
+    _currentSuggestedBuildingKey = null;
+    if (typeof document === 'undefined') return;
+    const pill = document.getElementById('building-suggest-pill');
+    if (pill) {
+        pill.classList.remove('visible');
+        pill.classList.remove('stacked-above-announcement');
+    }
+}
+
+function updateBuildingSuggestPillOnLanguageChange() {
+    if (!_currentSuggestedBuildingKey || typeof document === 'undefined') return;
+    const pill = document.getElementById('building-suggest-pill');
+    if (!pill || !pill.classList.contains('visible')) return;
+
+    const textEl = document.getElementById('building-suggest-pill-text');
+    const actionBtn = document.getElementById('building-suggest-pill-action-btn');
+    const buildingName = getBuildingName(_currentSuggestedBuildingKey);
+    if (textEl) {
+        textEl.innerText = typeof t === 'function'
+            ? t('building_suggest.nearby', { building: buildingName })
+            : `A(z) ${buildingName} közelében vagy`;
+    }
+    if (actionBtn) {
+        actionBtn.innerText = typeof t === 'function' ? t('building_suggest.switch') : 'Váltás';
+    }
+}
+
+function isMobileDevice() {
+    return typeof navigator !== 'undefined' &&
+        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+}
+
+/**
+ * Kiszámítja a megadott koordinátákhoz legközelebbi konfigurált épületet és a távolságát méterben.
+ */
+function findClosestBuildingToCoords(userLat, userLon) {
+    const userPoint = turf.point([userLon, userLat]);
+    let closestKey = null;
+    let minDist = Infinity;
+
+    for (const [key, data] of Object.entries(BUILDINGS)) {
+        const bPoint = turf.point([data.center[1], data.center[0]]);
+        const dist = turf.distance(userPoint, bPoint, { units: 'kilometers' }) * 1000;
+
+        if (dist < minDist) {
+            minDist = dist;
+            closestKey = key;
+        }
+    }
+    return { closestKey, minDist };
+}
+
+/**
+ * Felhasználó által explicit indított helymeghatározás az épületválasztóból.
+ * Kér engedélyt a böngészőtől, ha még nincs megadva, majd átvált a legközelebbi épületre.
+ */
+function locateAndSwitchToNearestBuilding() {
+    if (typeof navigator === 'undefined' || !("geolocation" in navigator)) {
+        showToast(typeof t === 'function' ? t('toasts.location_unavailable') : 'A helymeghatározás nem elérhető vagy nincs engedélyezve.');
+        return;
+    }
+
+    showToast(typeof t === 'function' ? t('toasts.locating_building') : 'Helymeghatározás...');
+
+    navigator.geolocation.getCurrentPosition((position) => {
+        const accuracy = position.coords && typeof position.coords.accuracy === 'number'
+            ? position.coords.accuracy
+            : Infinity;
+        if (accuracy > 500) {
+            showToast(typeof t === 'function' ? t('toasts.location_inaccurate') : 'Gyenge GPS-jel');
+            return;
+        }
+
+        const { closestKey, minDist } = findClosestBuildingToCoords(
+            position.coords.latitude,
+            position.coords.longitude
+        );
+
+        if (!closestKey || minDist > 1000) {
+            showToast(typeof t === 'function' ? t('toasts.too_far_from_campus') : 'Túl messze a kampusztól');
+            return;
+        }
+
+        if (closestKey === currentBuildingKey) {
+            showToast(typeof t === 'function'
+                ? t('toasts.already_nearest_building', { building: getBuildingName(closestKey) })
+                : `Már itt vagy: ${getBuildingName(closestKey)}`);
+            return;
+        }
+
+        showToast(typeof t === 'function'
+            ? t('toasts.building_detected', { building: getBuildingName(closestKey) })
+            : `${getBuildingName(closestKey)} észlelve`);
+        changeBuilding(closestKey);
+    }, (error) => {
+        console.warn("GPS hiba vagy elutasítva:", error && error.message);
+        showToast(typeof t === 'function' ? t('toasts.location_unavailable') : 'Helymeghatározás sikertelen');
+    }, {
+        enableHighAccuracy: true,
+        timeout: 8000,
+        maximumAge: 60000
+    });
+}
+
+/**
+ * GPS alapú, nem zavaró automatikus épületválasztó funkció (kizárólag mobil eszközökre).
+ * - Csak akkor fut, ha a felhasználó már engedélyezte a helymeghatározást (granted),
+ *   így induláskor nem dob váratlan engedélykérő popupot.
+ * - Nem írja felül a betöltést, ha az URL-ben share, building vagy b paraméter szerepel.
+ * - Ha a GPS gyorsan (<= 2 mp) és pontosan (<= 150 m) megérkezik, és a felhasználó még
+ *   semmihez nem nyúlt, csendben átvált a legközelebbi épületre (<= 300 m).
+ * - Ha a felhasználó már elkezdett valamit csinálni vagy a GPS későn érkezik, nem vált
+ *   automatikusan, hanem egy nem blokkoló lebegő javaslat-pill-t jelenít meg.
  */
 function detectClosestBuilding() {
     // 1. Környezet vizsgálata: A funkció csak mobil eszközökön fut le.
-    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-    if (!isMobile) return;
+    if (!isMobileDevice()) return;
 
-    // 2. Deep Link prioritás: Ha az URL tartalmaz 'share' paramétert (megosztott hivatkozás),
-    // az felhasználói szándékot jelez egy konkrét épületre, így a GPS felülírást letiltjuk.
+    // 2. Beállítás ellenőrzése
+    if (typeof APP_SETTINGS !== 'undefined' && APP_SETTINGS.autoBuildingSwitch === false) return;
+
+    // 3. Deep Link / explicit épület prioritás: share, building vagy b URL paraméter esetén nem írjuk felül.
     const params = new URLSearchParams(window.location.search);
-    if (params.get('share')) return;
+    if (params.get('share') || params.get('building') || params.get('b')) return;
 
-    // 3. Geolocation API ellenőrzése és pozíció lekérése
-    if ("geolocation" in navigator) {
+    if (!("geolocation" in navigator)) return;
+
+    _initAutoSwitchInteractionTracker();
+    const requestStartedAt = Date.now();
+
+    const runGeolocationCheck = () => {
         navigator.geolocation.getCurrentPosition((position) => {
-            // Felhasználó koordinátáinak kinyerése
-            const userLat = position.coords.latitude;
-            const userLon = position.coords.longitude;
-            // A Turf.js [hosszúság, szélesség] formátumot vár
-            const userPoint = turf.point([userLon, userLat]);
+            if (typeof APP_SETTINGS !== 'undefined' && APP_SETTINGS.autoBuildingSwitch === false) return;
 
-            let closestKey = null;
-            let minDist = Infinity;
+            const accuracy = position.coords && typeof position.coords.accuracy === 'number'
+                ? position.coords.accuracy
+                : Infinity;
+            if (accuracy > AUTO_SWITCH_CONFIG.MAX_ACCURACY_METERS) return;
 
-            // Iteráció az összes konfigurált épületen (BUILDINGS objektum)
-            for (const [key, data] of Object.entries(BUILDINGS)) {
-                // Épület koordinátáinak konvertálása Turf kompatibilis formátumra
-                // Figyelem: A BUILDINGS[key].center [szélesség, hosszúság] formátumú
-                const bPoint = turf.point([data.center[1], data.center[0]]);
-                
-                // Távolság kiszámítása a felhasználó és az épület között (kilométerből méterre váltva)
-                const dist = turf.distance(userPoint, bPoint, { units: 'kilometers' }) * 1000; 
+            const { closestKey, minDist } = findClosestBuildingToCoords(
+                position.coords.latitude,
+                position.coords.longitude
+            );
 
-                // A legkisebb távolság (legközelebbi épület) nyilvántartása
-                if (dist < minDist) {
-                    minDist = dist;
-                    closestKey = key;
-                }
+            if (!closestKey || closestKey === currentBuildingKey || minDist > AUTO_SWITCH_CONFIG.MAX_DIST_METERS) {
+                return;
             }
 
-            // 4. Épületváltás végrehajtása meghatározott feltételek mellett
-            // Csak akkor történik automatikus váltás, ha:
-            // - A GPS azonosított egy legközelebbi épületet
-            // - Az nem egyezik meg a már betöltöttel
-            // - A távolság kevesebb, mint 1 km (ne váltson, ha a felhasználó messze van az egyetemtől)
-            if (closestKey && closestKey !== currentBuildingKey && minDist < 1000) {
-                
-                // --- Vizuális visszajelzés a felhasználónak a GPS alapú váltásról ---
+            // Aktív navigáció közben ne zavarjuk a felhasználót
+            const isNavActive = Boolean(
+                (typeof activeRouteData !== 'undefined' && activeRouteData) ||
+                (typeof NavPanel !== 'undefined' && typeof NavPanel.isActive === 'function' && NavPanel.isActive())
+            );
+            if (isNavActive) return;
+
+            const elapsed = Date.now() - requestStartedAt;
+            const hasSelection = Boolean(typeof selectedFeature !== 'undefined' && selectedFeature);
+            const canSilentSwitch = (
+                elapsed <= AUTO_SWITCH_CONFIG.SILENT_SWITCH_WINDOW_MS &&
+                !_userInteractedSinceBoot &&
+                !hasSelection
+            );
+
+            if (canSilentSwitch) {
                 showToast(typeof t === 'function' ? t('toasts.building_detected', { building: getBuildingName(closestKey) }) : `${getBuildingName(closestKey)} észlelve`);
-                
-                // Globális funkció meghívása a közelebbi épület betöltésére
                 changeBuilding(closestKey);
+            } else {
+                showBuildingSuggestionPill(closestKey);
             }
-
         }, (error) => {
-            // Hibakezelés: ha a GPS nincs engedélyezve, vagy a lekérés sikertelen
             console.warn("GPS hiba vagy elutasítva:", error.message);
         }, {
-            // Geolocation opciók: nagy pontosság igénylése, 5 másodperc timeout, 1 perc cache
             enableHighAccuracy: true,
             timeout: 5000,
             maximumAge: 60000
+        });
+    };
+
+    // 4. Engedély-ellenőrzés: csak akkor kérjük le a GPS-t induláskor, ha a felhasználó már engedélyezte (granted).
+    if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+        navigator.permissions.query({ name: 'geolocation' }).then((result) => {
+            if (result && result.state === 'granted') {
+                runGeolocationCheck();
+            }
+        }).catch(() => {
+            // Ha a permissions API nem támogatott, ne dobjunk váratlan engedélykérő popupot induláskor.
         });
     }
 }
@@ -5578,6 +5797,19 @@ function initBuildings() {
         toggleBuildingMenu();
     };
     optionsDiv.appendChild(campusDiv);
+
+    // 0b. Legközelebbi épület (GPS) opció — csak mobilon, kontextuális engedélykérés kéretlen popup nélkül
+    if (isMobileDevice() && ("geolocation" in navigator) && (typeof IS_EMBED_MODE === 'undefined' || !IS_EMBED_MODE)) {
+        const nearestDiv = document.createElement('div');
+        nearestDiv.dataset.key = 'NEAREST';
+        nearestDiv.className = 'option option-nearest';
+        nearestDiv.innerHTML = `<span class="material-symbols-outlined">my_location</span> ${typeof t === 'function' ? (t('common.nearest_building') || 'Legközelebbi épület') : 'Legközelebbi épület'}`;
+        nearestDiv.onclick = () => {
+            toggleBuildingMenu();
+            locateAndSwitchToNearestBuilding();
+        };
+        optionsDiv.appendChild(nearestDiv);
+    }
     
     for (const [key, data] of Object.entries(BUILDINGS)) {
         const div = document.createElement('div');
@@ -5649,6 +5881,11 @@ function changeBuilding(key, autoSearchTerm = null, targetId = null, preserveCam
     key = String(key).trim().toUpperCase();
     if (!BUILDINGS[key]) return;
 
+    markUserInteractedForAutoSwitch();
+    if (_currentSuggestedBuildingKey && _currentSuggestedBuildingKey === key) {
+        dismissBuildingSuggestionPill();
+    }
+
     pendingAutoStartNav = autoStartNav;
     _isCampusTransitionActive = true;
     _isBuildingSwitching = true;
@@ -5684,6 +5921,11 @@ function changeBuilding(key, autoSearchTerm = null, targetId = null, preserveCam
 
     currentBuildingKey = key;
     currentBuilding = BUILDINGS[key];
+    if (typeof IS_EMBED_MODE === 'undefined' || !IS_EMBED_MODE) {
+        try {
+            localStorage.setItem('pref_last_building', key);
+        } catch (e) {}
+    }
     currentLevel = (pendingTargetLevel !== null) ? pendingTargetLevel : getDefaultLevelForBuilding(key);
 
     // Fejléc név és ikon azonnali frissítése a kiválasztott épületre
@@ -16512,7 +16754,16 @@ map.on('load', async () => {
     const shareCode = params.get('share');
     const buildingParam = params.get('building') || params.get('b');
 
-    let buildingToLoad = "K"; 
+    let buildingToLoad = "K";
+
+    if (!IS_EMBED_MODE && !buildingParam && !shareCode) {
+        try {
+            const savedBuilding = localStorage.getItem('pref_last_building');
+            if (savedBuilding && BUILDINGS[savedBuilding]) {
+                buildingToLoad = savedBuilding;
+            }
+        } catch (e) {}
+    }
 
     if (buildingParam) {
         const searchKey = buildingParam.trim().toUpperCase();
@@ -16568,6 +16819,7 @@ window.addEventListener('languageChanged', () => {
         updateSettingsUI();
         renderThemeSelector();
         updateAnnouncementsOnLanguageChange();
+        updateBuildingSuggestPillOnLanguageChange();
     }
     if (typeof initBuildings === 'function') initBuildings();
     if (activeRouteData && activeNavTarget && activeNavSource && currentRoutePath) {
