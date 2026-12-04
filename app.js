@@ -18061,6 +18061,9 @@ function openCampusPoiSheet(feature) {
     if (dataCont) dataCont.style.display = 'block';
 
     requestAnimationFrame(() => {
+        if (typeof _sheetState !== 'undefined' && _sheetState === 'peek') {
+            _sheetState = 'auto';
+        }
         if (typeof syncSheetHeight === 'function') syncSheetHeight({ animate: true });
     });
 }
@@ -18104,6 +18107,9 @@ async function _loadBkkDeparturesInto(container, lat, lon, poiType, stopName, fo
 function _renderBkkGroups(container, data, lat, lon, poiType, stopName, fallbackUrl) {
     const syncHeight = () => {
         requestAnimationFrame(() => {
+            if (typeof _sheetState !== 'undefined' && _sheetState === 'peek') {
+                _sheetState = 'auto';
+            }
             if (typeof syncSheetHeight === 'function') syncSheetHeight({ animate: true });
         });
     };
