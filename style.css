@@ -4841,6 +4841,7 @@ body.light-mode .route-card-time.speed-slow   { color: #c2410c; }
 
 .poi-bubi-live {
     margin-top: 8px;
+    padding-bottom: 10px;
 }
 .poi-bubi-card {
     padding: 12px 14px;
@@ -4943,6 +4944,7 @@ body.light-mode .route-card-time.speed-slow   { color: #c2410c; }
 
 .poi-bkk-departures {
     margin-top: 8px;
+    padding-bottom: 18px;
     display: flex;
     flex-direction: column;
     gap: 6px;
