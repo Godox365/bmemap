@@ -3153,33 +3153,30 @@ function _initMapLayers() {
     });
 
     // =========================================================================
-    // KAMPUSZ KÜLTÉRI POI RÉTEG (csak BKK + MOL Bubi, maxzoom: 16.0)
+    // KAMPUSZ KÜLTÉRI POI RÉTEGEK (BKK + MOL Bubi, kétlépcsős zoom, maxzoom: 17.2)
     // =========================================================================
     if (typeof registerCampusPoiIcons === 'function') {
         registerCampusPoiIcons();
     }
 
     map.addLayer({
-        id: 'campus-pois-transit-bubi',
+        id: 'campus-pois-major',
         type: 'symbol',
         source: 'campus-pois-points',
-        minzoom: 14.0,
-        maxzoom: CAMPUS_OVERVIEW_ZOOM,
-        filter: ['in', ['get', 'poiType'], ['literal', ['metro', 'tram', 'bus', 'bubi']]],
+        minzoom: 13.8,
+        maxzoom: CAMPUS_POI_MAX_ZOOM,
+        filter: ['in', ['get', 'poiType'], ['literal', ['metro', 'tram']]],
         layout: {
             'icon-image': [
                 'case',
                 ['==', ['get', 'poiType'], 'metro'], 'campus-poi-metro',
-                ['==', ['get', 'poiType'], 'tram'], 'campus-poi-tram',
-                ['==', ['get', 'poiType'], 'bus'], 'campus-poi-bus',
-                ['all', ['==', ['get', 'poiType'], 'bubi'], ['==', ['get', 'bubiEmpty'], true]], 'campus-poi-bubi-empty',
-                'campus-poi-bubi'
+                'campus-poi-tram'
             ],
             'icon-size': [
                 'interpolate', ['linear'], ['zoom'],
-                14.0, 0.44,
-                15.2, 0.56,
-                15.9, 0.60
+                13.8, 0.38,
+                15.5, 0.52,
+                16.5, 0.56
             ],
             'icon-allow-overlap': false,
             'icon-padding': 2,
@@ -3187,6 +3184,44 @@ function _initMapLayers() {
                 'match', ['get', 'poiType'],
                 'metro', 1,
                 'tram', 2,
+                10
+            ]
+        },
+        paint: {
+            'icon-opacity': [
+                'interpolate', ['linear'], ['zoom'],
+                13.8, 0.0,
+                14.1, 0.96,
+                16.5, 0.96,
+                CAMPUS_POI_MAX_ZOOM, 0.0
+            ]
+        }
+    });
+
+    map.addLayer({
+        id: 'campus-pois-minor',
+        type: 'symbol',
+        source: 'campus-pois-points',
+        minzoom: 14.8,
+        maxzoom: CAMPUS_POI_MAX_ZOOM,
+        filter: ['in', ['get', 'poiType'], ['literal', ['bus', 'bubi']]],
+        layout: {
+            'icon-image': [
+                'case',
+                ['==', ['get', 'poiType'], 'bus'], 'campus-poi-bus',
+                ['all', ['==', ['get', 'poiType'], 'bubi'], ['==', ['get', 'bubiEmpty'], true]], 'campus-poi-bubi-empty',
+                'campus-poi-bubi'
+            ],
+            'icon-size': [
+                'interpolate', ['linear'], ['zoom'],
+                14.8, 0.44,
+                15.5, 0.52,
+                16.5, 0.56
+            ],
+            'icon-allow-overlap': false,
+            'icon-padding': 2,
+            'symbol-sort-key': [
+                'match', ['get', 'poiType'],
                 'bus', 3,
                 'bubi', 4,
                 10
@@ -3195,9 +3230,10 @@ function _initMapLayers() {
         paint: {
             'icon-opacity': [
                 'interpolate', ['linear'], ['zoom'],
-                14.0, 0.96,
-                15.75, 0.96,
-                CAMPUS_OVERVIEW_ZOOM, 0.0
+                14.8, 0.0,
+                15.1, 0.96,
+                16.5, 0.96,
+                CAMPUS_POI_MAX_ZOOM, 0.0
             ]
         }
     });
@@ -4093,14 +4129,17 @@ function _initMapEventListeners() {
         }
         if (Date.now() - _lastPinDropTime < 450) return;
 
-        // 1. Kampusz átnézetben: először a BKK / MOL Bubi POI ikonokat ellenőrizzük (elsőbbség!)
-        if (map.getZoom() < CAMPUS_OVERVIEW_ZOOM) {
-            if (map.getLayer('campus-pois-transit-bubi') && map.getLayoutProperty('campus-pois-transit-bubi', 'visibility') !== 'none') {
+        // 0. BKK / MOL Bubi POI ikonok kattintása (elsőbbség a látható zoom tartományban: < 17.2)
+        if (map.getZoom() < CAMPUS_POI_MAX_ZOOM) {
+            const visiblePoiLayers = CAMPUS_POI_LAYER_IDS.filter(id =>
+                map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none'
+            );
+            if (visiblePoiLayers.length > 0) {
                 const hitBox = [
                     [e.point.x - 12, e.point.y - 12],
                     [e.point.x + 12, e.point.y + 12]
                 ];
-                const poiHits = map.queryRenderedFeatures(hitBox, { layers: ['campus-pois-transit-bubi'] });
+                const poiHits = map.queryRenderedFeatures(hitBox, { layers: visiblePoiLayers });
                 if (poiHits && poiHits.length > 0 && typeof openCampusPoiSheet === 'function') {
                     const hit = poiHits[0];
                     const hitId = hit.id || (hit.properties && hit.properties.id);
@@ -4111,6 +4150,10 @@ function _initMapEventListeners() {
                     return;
                 }
             }
+        }
+
+        // 1. Kampusz átnézetben az épületkontúrok kattintása elsőbbséget kap
+        if (map.getZoom() < CAMPUS_OVERVIEW_ZOOM) {
 
             let matched = null;
             const checkLayers = ['campus-building-fill', 'campus-building-stroke', 'campus-building-labels'].filter(id => map.getLayer(id));
@@ -17556,8 +17599,10 @@ let _bubiLastFetchTs = 0;
 let _bkkCache = new Map();
 let _campusPoiClickBound = false;
 
+const CAMPUS_POI_MAX_ZOOM = 17.2;
 const CAMPUS_POI_LAYER_IDS = [
-    'campus-pois-transit-bubi'
+    'campus-pois-major',
+    'campus-pois-minor'
 ];
 
 function _tPoi(key, fallback) {
@@ -17785,14 +17830,14 @@ function setCampusPoisMode(enabled) {
 function updateCampusPoisVisibility() {
     if (typeof map === 'undefined' || !map.getLayer) return;
     const zoom = map.getZoom ? map.getZoom() : 18;
-    const isIndoorMode = zoom >= CAMPUS_OVERVIEW_ZOOM;
+    const isTooZoomedIn = zoom >= CAMPUS_POI_MAX_ZOOM;
     const enabled = isCampusPoisEnabled();
 
     const navPhase = (typeof NavPanel !== 'undefined' && NavPanel.phase) ? String(NavPanel.phase) : 'idle';
     const isNavActive = ['plan', 'route', 'nav', 'pick'].includes(navPhase) ||
         Boolean(typeof _activeMultiBuildingRoute !== 'undefined' && _activeMultiBuildingRoute);
 
-    const vis = (enabled && !isIndoorMode && !isNavActive) ? 'visible' : 'none';
+    const vis = (enabled && !isTooZoomedIn && !isNavActive) ? 'visible' : 'none';
     for (const id of CAMPUS_POI_LAYER_IDS) {
         if (map.getLayer(id)) {
             const cur = map.getLayoutProperty(id, 'visibility');
@@ -17830,8 +17875,10 @@ async function loadCampusPois() {
 
         if (!_campusPoiClickBound && typeof map !== 'undefined') {
             _campusPoiClickBound = true;
-            map.on('mouseenter', 'campus-pois-transit-bubi', () => { map.getCanvas().style.cursor = 'pointer'; });
-            map.on('mouseleave', 'campus-pois-transit-bubi', () => { map.getCanvas().style.cursor = ''; });
+            for (const lid of CAMPUS_POI_LAYER_IDS) {
+                map.on('mouseenter', lid, () => { map.getCanvas().style.cursor = 'pointer'; });
+                map.on('mouseleave', lid, () => { map.getCanvas().style.cursor = ''; });
+            }
             map.on('zoom', updateCampusPoisVisibility);
         }
     } catch (err) {
