@@ -72,7 +72,9 @@
     "reset_settings": "Reset Settings to Default",
     "impressum_link": "About & Legal Notice",
     "campus_pois_title": "BKK & MOL Bubi stops",
-    "campus_pois_hint": "Show public transit stops and MOL Bubi stations in campus view."
+    "campus_pois_hint": "Show public transit stops and MOL Bubi stations in campus view.",
+    "seasonal_winter_title": "Winter mood",
+    "seasonal_winter_hint": "Frosted and snowy look on the interface during winter."
   },
   "hints": {
     "stairs": "Use elevator only if there is no other route.",

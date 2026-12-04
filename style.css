@@ -5251,3 +5251,309 @@ body.nav-active #bottom-sheet:not(.nav-peek) #sheet-report-container,
     opacity: 0.55;
     cursor: not-allowed;
 }
+
+/* =========================================================
+   SEASONAL THEMES (Strictly scoped, zero-regression)
+   ========================================================= */
+
+.search-seasonal-overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: 30px;
+    z-index: 2550;
+    overflow: visible;
+}
+
+/* --- WINTER THEME --- */
+body[data-season="winter"] #search-input {
+    box-shadow:
+        0 4px 16px rgba(0, 0, 0, 0.42),
+        0 0 0 1.5px rgba(186, 230, 253, 0.65),
+        0 0 12px rgba(125, 211, 252, 0.24),
+        inset 0 1px 0 rgba(255, 255, 255, 0.78),
+        inset 0 0 22px rgba(186, 230, 253, 0.36);
+    transition: box-shadow 1.2s ease-in-out;
+}
+
+body[data-season="winter"] #search-wrapper:focus-within #search-input,
+body[data-season="winter"] #search-wrapper.search-has-text #search-input {
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
+    transition: box-shadow 0.35s ease-out;
+}
+
+body[data-season="winter"] .search-seasonal-overlay {
+    display: block;
+    opacity: 1;
+    filter: blur(0px);
+    transform: scale(1);
+    transition:
+        opacity 1.2s ease-in-out,
+        filter 1.2s ease-in-out,
+        transform 1.2s ease-in-out;
+}
+
+body[data-season="winter"] #search-wrapper:focus-within .search-seasonal-overlay,
+body[data-season="winter"] #search-wrapper.search-has-text .search-seasonal-overlay {
+    opacity: 0;
+    filter: blur(5px);
+    transform: scale(1.02);
+    transition:
+        opacity 0.35s ease-out,
+        filter 0.35s ease-out,
+        transform 0.35s ease-out;
+}
+
+body[data-season="winter"] .winter-frost-defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+body[data-season="winter"] .winter-frost-edge {
+    position: absolute;
+    inset: 0;
+    border-radius: 30px;
+    overflow: hidden;
+    pointer-events: none;
+    background:
+        radial-gradient(ellipse 52px 32px at 98% 10%, rgba(224, 242, 254, 0.36) 0%, rgba(186, 230, 253, 0.1) 50%, transparent 100%),
+        radial-gradient(ellipse 38px 26px at 2% 92%, rgba(207, 238, 255, 0.28) 0%, rgba(186, 230, 253, 0.08) 54%, transparent 100%),
+        radial-gradient(ellipse 20px 16px at 3% 14%, rgba(224, 242, 254, 0.16) 0%, transparent 100%),
+        linear-gradient(180deg, rgba(240, 249, 255, 0.18) 0%, transparent 28%, transparent 80%, rgba(186, 230, 253, 0.1) 100%);
+    box-shadow:
+        inset 0 0 10px 1px rgba(224, 242, 254, 0.28),
+        inset 0 1px 2px rgba(255, 255, 255, 0.72);
+}
+
+body[data-season="winter"] .winter-frost-grain {
+    position: absolute;
+    inset: 0;
+    border-radius: 30px;
+    filter: url(#winter-frost-noise);
+    opacity: 0.9;
+    -webkit-mask-image:
+        radial-gradient(ellipse 84px 48px at 100% 10%, #000 0%, rgba(0, 0, 0, 0.58) 46%, transparent 84%),
+        radial-gradient(ellipse 62px 38px at 0% 92%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 48%, transparent 82%),
+        linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, transparent 24%, transparent 82%, rgba(0, 0, 0, 0.32) 100%);
+    mask-image:
+        radial-gradient(ellipse 84px 48px at 100% 10%, #000 0%, rgba(0, 0, 0, 0.58) 46%, transparent 84%),
+        radial-gradient(ellipse 62px 38px at 0% 92%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 48%, transparent 82%),
+        linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, transparent 24%, transparent 82%, rgba(0, 0, 0, 0.32) 100%);
+}
+
+body[data-season="winter"] .winter-snow-cap {
+    position: absolute;
+    top: -9px;
+    left: 14px;
+    width: calc(100% - 28px);
+    height: 12px;
+    filter: drop-shadow(0 2px 3px rgba(14, 116, 144, 0.28));
+}
+
+/* --- Épületválasztó (.select-trigger) téli frost + hósapka --- */
+body[data-season="winter"] .select-trigger {
+    position: relative;
+    border-color: rgba(186, 230, 253, 0.65);
+    box-shadow:
+        0 4px 12px rgba(0, 0, 0, 0.42),
+        0 0 10px rgba(125, 211, 252, 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 0.74),
+        inset 0 0 18px rgba(186, 230, 253, 0.34);
+}
+
+body[data-season="winter"] .select-trigger::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 25px;
+    pointer-events: none;
+    background:
+        radial-gradient(ellipse 40px 28px at 2% 12%, rgba(224, 242, 254, 0.34) 0%, rgba(186, 230, 253, 0.1) 52%, transparent 100%),
+        radial-gradient(ellipse 30px 22px at 98% 92%, rgba(207, 238, 255, 0.24) 0%, transparent 100%),
+        linear-gradient(180deg, rgba(240, 249, 255, 0.16) 0%, transparent 30%, transparent 82%, rgba(186, 230, 253, 0.08) 100%);
+    box-shadow: inset 0 0 8px 1px rgba(224, 242, 254, 0.26);
+}
+
+body[data-season="winter"] .select-seasonal-grain {
+    position: absolute;
+    inset: 0;
+    border-radius: 25px;
+    pointer-events: none;
+    filter: url(#winter-frost-noise);
+    opacity: 0.9;
+    -webkit-mask-image:
+        radial-gradient(ellipse 68px 44px at 0% 10%, #000 0%, rgba(0, 0, 0, 0.58) 46%, transparent 84%),
+        radial-gradient(ellipse 48px 34px at 100% 92%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 48%, transparent 82%),
+        linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, transparent 24%, transparent 82%, rgba(0, 0, 0, 0.32) 100%);
+    mask-image:
+        radial-gradient(ellipse 68px 44px at 0% 10%, #000 0%, rgba(0, 0, 0, 0.58) 46%, transparent 84%),
+        radial-gradient(ellipse 48px 34px at 100% 92%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 48%, transparent 82%),
+        linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, transparent 24%, transparent 82%, rgba(0, 0, 0, 0.32) 100%);
+}
+
+body[data-season="winter"] .select-trigger::after {
+    content: '';
+    position: absolute;
+    top: -8px;
+    left: 12px;
+    right: 12px;
+    height: 11px;
+    pointer-events: none;
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 16' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ffffff' stop-opacity='0.98'/%3E%3Cstop offset='65%25' stop-color='%23e0f2fe' stop-opacity='0.9'/%3E%3Cstop offset='100%25' stop-color='%23bae6fd' stop-opacity='0.35'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M8,13 C22,3 44,8 68,3 C92,-1 114,7 136,4 C146,3 152,7 154,13 C140,15 112,13 80,14 C48,14 22,15 8,13 Z' fill='url(%23g)'/%3E%3C/svg%3E");
+    filter: drop-shadow(0 2px 3px rgba(14, 116, 144, 0.28));
+}
+
+/* --- Szintválasztó (.level-control) téli frost + hó --- */
+body[data-season="winter"] .level-control {
+    border: 1.5px solid rgba(186, 230, 253, 0.65);
+    box-shadow:
+        0 4px 12px rgba(0, 0, 0, 0.48),
+        0 0 10px rgba(125, 211, 252, 0.24),
+        inset 0 2px 0 rgba(255, 255, 255, 0.82),
+        inset 0 0 18px rgba(186, 230, 253, 0.38);
+    background-image:
+        radial-gradient(ellipse 95% 13px at 50% 0%, rgba(255, 255, 255, 0.86) 0%, rgba(224, 242, 254, 0.45) 55%, transparent 100%),
+        radial-gradient(ellipse 80% 14px at 50% 100%, rgba(186, 230, 253, 0.36) 0%, transparent 100%);
+}
+
+body[data-season="winter"] .level-control::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 12px;
+    pointer-events: none;
+    z-index: 2;
+    background:
+        radial-gradient(ellipse 30px 34px at 100% 4%, rgba(224, 242, 254, 0.34) 0%, rgba(186, 230, 253, 0.1) 54%, transparent 100%),
+        radial-gradient(ellipse 26px 28px at 0% 96%, rgba(207, 238, 255, 0.24) 0%, transparent 100%);
+    box-shadow: inset 0 0 8px 1px rgba(224, 242, 254, 0.24);
+}
+
+body[data-season="winter"] .level-control::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 12px;
+    pointer-events: none;
+    z-index: 3;
+    filter: url(#winter-frost-noise);
+    opacity: 0.9;
+    -webkit-mask-image:
+        radial-gradient(ellipse 46px 52px at 100% 4%, #000 0%, rgba(0, 0, 0, 0.58) 46%, transparent 84%),
+        radial-gradient(ellipse 38px 44px at 0% 96%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 48%, transparent 82%),
+        linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0%, transparent 22%, transparent 84%, rgba(0, 0, 0, 0.3) 100%);
+    mask-image:
+        radial-gradient(ellipse 46px 52px at 100% 4%, #000 0%, rgba(0, 0, 0, 0.58) 46%, transparent 84%),
+        radial-gradient(ellipse 38px 44px at 0% 96%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 48%, transparent 82%),
+        linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0%, transparent 22%, transparent 84%, rgba(0, 0, 0, 0.3) 100%);
+}
+
+/* --- Téli egyedi switch a Beállításokban --- */
+#seasonal-toggle-section .m3-switch-track {
+    overflow: hidden;
+    transition:
+        background-color 0.32s cubic-bezier(0.2, 0, 0, 1),
+        border-color 0.32s cubic-bezier(0.2, 0, 0, 1),
+        box-shadow 0.32s cubic-bezier(0.2, 0, 0, 1);
+}
+
+#seasonal-toggle-section .m3-switch-track::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 32'%3E%3Cg fill='none' stroke='%23ffffff' stroke-linecap='round'%3E%3Cg transform='translate(7 25) rotate(-18) scale(0.78)' stroke-opacity='0.48' stroke-width='1.7'%3E%3Cpath d='M0-9v18M-7.8-4.5l15.6 9M7.8-4.5l-15.6 9M-2.4-6.5L0-4.2l2.4-2.3M-2.4 6.5L0 4.2l2.4 2.3'/%3E%3C/g%3E%3Cg transform='translate(18 28) rotate(22) scale(0.55)' stroke-opacity='0.34' stroke-width='1.8'%3E%3Cpath d='M0-9v18M-7.8-4.5l15.6 9M7.8-4.5l-15.6 9'/%3E%3C/g%3E%3Cg transform='translate(15 11) rotate(14) scale(0.45)' stroke-opacity='0.38' stroke-width='1.9'%3E%3Cpath d='M0-9v18M-7.8-4.5l15.6 9M7.8-4.5l-15.6 9'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: 0 0;
+    background-size: 100% 100%;
+    opacity: 0;
+    transform: translateY(5px) scale(0.78) rotate(-14deg);
+    transition:
+        opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#seasonal-toggle-section .m3-switch-thumb {
+    z-index: 1;
+    transition:
+        transform 0.32s cubic-bezier(0.34, 1.35, 0.64, 1),
+        width 0.25s cubic-bezier(0.2, 0, 0, 1),
+        height 0.25s cubic-bezier(0.2, 0, 0, 1),
+        background-color 0.28s ease;
+}
+
+body[data-season="winter"] #seasonal-toggle-section .m3-switch input:checked ~ .m3-switch-track {
+    background-color: #2b6787;
+    background-image: linear-gradient(135deg, #286180 0%, #3d7fa1 60%, #5698b6 100%);
+    border-color: #5698b6;
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.32);
+}
+
+body[data-season="winter"] #seasonal-toggle-section .m3-switch input:checked ~ .m3-switch-track::before {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+}
+
+body[data-season="winter"] #seasonal-toggle-section .m3-switch input:checked ~ .m3-switch-track .m3-switch-thumb {
+    background: radial-gradient(circle at 35% 32%, #ffffff 0%, #eef7fc 75%, #d6eef9 100%);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35);
+}
+
+/* Light mode finomhangolás */
+[data-theme="light"] body[data-season="winter"] #search-input,
+body[data-theme="light"][data-season="winter"] #search-input {
+    box-shadow:
+        0 4px 15px rgba(0, 0, 0, 0.14),
+        0 0 0 1.5px rgba(56, 189, 248, 0.52),
+        0 0 10px rgba(125, 211, 252, 0.26),
+        inset 0 1px 0 rgba(255, 255, 255, 0.9),
+        inset 0 0 20px rgba(125, 211, 252, 0.38);
+}
+
+[data-theme="light"] body[data-season="winter"] .winter-frost-edge,
+body[data-theme="light"][data-season="winter"] .winter-frost-edge {
+    background:
+        radial-gradient(ellipse 46px 40px at 0% 15%, rgba(125, 211, 252, 0.5) 0%, rgba(186, 230, 253, 0.24) 50%, transparent 100%),
+        radial-gradient(ellipse 40px 36px at 3% 90%, rgba(125, 211, 252, 0.38) 0%, rgba(186, 230, 253, 0.14) 55%, transparent 100%),
+        radial-gradient(ellipse 46px 40px at 100% 15%, rgba(125, 211, 252, 0.5) 0%, rgba(186, 230, 253, 0.24) 50%, transparent 100%),
+        radial-gradient(ellipse 40px 36px at 97% 90%, rgba(125, 211, 252, 0.38) 0%, rgba(186, 230, 253, 0.14) 55%, transparent 100%),
+        linear-gradient(180deg, rgba(186, 230, 253, 0.38) 0%, transparent 36%, transparent 74%, rgba(125, 211, 252, 0.24) 100%);
+    box-shadow:
+        inset 0 0 12px 2px rgba(56, 189, 248, 0.28),
+        inset 0 1px 2px rgba(255, 255, 255, 0.95);
+}
+
+[data-theme="light"] body[data-season="winter"] .winter-snow-cap,
+body[data-theme="light"][data-season="winter"] .winter-snow-cap,
+[data-theme="light"] body[data-season="winter"] .select-trigger::after,
+body[data-theme="light"][data-season="winter"] .select-trigger::after {
+    filter: drop-shadow(0 2px 3px rgba(14, 165, 233, 0.32));
+}
+
+[data-theme="light"] body[data-season="winter"] .select-trigger,
+body[data-theme="light"][data-season="winter"] .select-trigger,
+[data-theme="light"] body[data-season="winter"] .level-control,
+body[data-theme="light"][data-season="winter"] .level-control {
+    border-color: rgba(56, 189, 248, 0.52);
+    box-shadow:
+        0 4px 12px rgba(0, 0, 0, 0.14),
+        0 0 10px rgba(125, 211, 252, 0.24),
+        inset 0 1px 0 rgba(255, 255, 255, 0.92),
+        inset 0 0 16px rgba(125, 211, 252, 0.34);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body[data-season="winter"] .search-seasonal-overlay,
+    body[data-season="winter"] #search-wrapper:focus-within .search-seasonal-overlay,
+    body[data-season="winter"] #search-wrapper.search-has-text .search-seasonal-overlay,
+    body[data-season="winter"] #search-input {
+        transition: opacity 0.15s linear;
+        filter: none;
+        transform: none;
+    }
+}

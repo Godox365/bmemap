@@ -5127,7 +5127,9 @@ function resetSettings() {
         localStorage.removeItem('pref_popups_enabled');
         localStorage.removeItem('pref_auto_building_switch');
         localStorage.removeItem('pref_last_building');
+        localStorage.removeItem('bmemap_seasonal_enabled');
     } catch (e) {}
+    if (typeof applySeasonalTheme === 'function') applySeasonalTheme();
     updateSettingsUI();
     buildRoutingGraph();
     toggleSettings(); // Bezárás
@@ -9334,8 +9336,11 @@ function updateRightButtonState() {
     const btn = document.getElementById('btn-right-action');
     if (!btn || !input) return;
     const icon = btn.querySelector('span');
+    const hasText = Boolean(input.value && input.value.length > 0);
+    const wrapper = document.getElementById('search-wrapper');
+    if (wrapper) wrapper.classList.toggle('search-has-text', hasText);
 
-    if (input.value && input.value.length > 0) {
+    if (hasText) {
         // Törlés mód aktiválása: a mezőben van tartalom
         if (icon) icon.innerText = 'close';
         btn.classList.add('active-mode'); // A vizuális stílust a CSS kezeli
@@ -18426,3 +18431,157 @@ document.addEventListener('keydown', (e) => {
         }
     }
 });
+
+// === SEASONAL THEME ENGINE ===
+
+const SEASONAL_STORAGE_KEY = 'bmemap_seasonal_enabled';
+
+function renderWinterSearchOverlay(container) {
+    container.innerHTML = `
+        <svg class="winter-frost-defs" width="0" height="0" focusable="false" aria-hidden="true">
+            <defs>
+                <filter id="winter-frost-noise" x="0%" y="0%" width="100%" height="100%">
+                    <feTurbulence type="fractalNoise" baseFrequency="0.72" numOctaves="4" seed="7" result="noise" />
+                    <feColorMatrix type="matrix" values="
+                        0 0 0 0 0.88
+                        0 0 0 0 0.96
+                        0 0 0 0 1
+                        0 0 0 0.72 0" in="noise" result="coloredNoise" />
+                </filter>
+                <linearGradient id="winter-snow-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98" />
+                    <stop offset="65%" stop-color="#e0f2fe" stop-opacity="0.9" />
+                    <stop offset="100%" stop-color="#bae6fd" stop-opacity="0.38" />
+                </linearGradient>
+            </defs>
+        </svg>
+        <div class="winter-frost-edge">
+            <div class="winter-frost-grain"></div>
+        </div>
+        <svg class="winter-snow-cap" viewBox="0 0 360 18" preserveAspectRatio="none" focusable="false">
+            <path d="M22,15 C34,6 52,10 74,5 C102,0 128,8 164,3 C198,-1 230,8 262,4 C288,1 312,6 338,15 C330,17 314,16 296,15 C266,14 234,16 196,15 C154,14 114,16 74,15 C50,15 32,17 22,15 Z" fill="url(#winter-snow-grad)" />
+        </svg>
+    `;
+}
+
+const SEASONAL_THEMES = [
+    {
+        id: 'winter',
+        start: { month: 12, day: 1 },
+        end: { month: 2, day: 28 },
+        titleKey: 'settings.seasonal_winter_title',
+        hintKey: 'settings.seasonal_winter_hint',
+        renderSearchOverlay: renderWinterSearchOverlay
+    }
+];
+
+function isDateInSeasonRange(month, day, start, end) {
+    const current = month * 100 + day;
+    const s = start.month * 100 + start.day;
+    const e = end.month * 100 + end.day;
+    if (s <= e) {
+        return current >= s && current <= e;
+    }
+    return current >= s || current <= e;
+}
+
+function getActiveSeasonalTheme(now = new Date()) {
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const forced = params.get('season');
+        if (forced === 'none' || forced === 'off') return null;
+        if (forced) {
+            const match = SEASONAL_THEMES.find((s) => s.id === forced);
+            if (match) return match;
+        }
+    } catch (_) {}
+
+    const month = now.getMonth() + 1;
+    const day = now.getDate();
+    return SEASONAL_THEMES.find((s) => isDateInSeasonRange(month, day, s.start, s.end)) || null;
+}
+
+function isSeasonalThemeEnabled() {
+    try {
+        return localStorage.getItem(SEASONAL_STORAGE_KEY) !== 'false';
+    } catch (_) {
+        return true;
+    }
+}
+
+function updateSeasonalSettingsUI(season) {
+    const section = document.getElementById('seasonal-toggle-section');
+    if (!section) return;
+
+    if (!season) {
+        section.style.display = 'none';
+        return;
+    }
+
+    section.style.display = '';
+    const titleEl = document.getElementById('seasonal-toggle-title');
+    const hintEl = document.getElementById('seasonal-toggle-hint');
+    const ariaEl = document.getElementById('seasonal-toggle-aria');
+    const checkbox = document.getElementById('toggle-seasonal-theme');
+
+    if (titleEl) {
+        titleEl.setAttribute('data-i18n', season.titleKey);
+        if (typeof t === 'function') titleEl.textContent = t(season.titleKey);
+    }
+    if (hintEl) {
+        hintEl.setAttribute('data-i18n', season.hintKey);
+        if (typeof t === 'function') hintEl.textContent = t(season.hintKey);
+    }
+    if (ariaEl) {
+        ariaEl.setAttribute('data-i18n-aria', season.titleKey);
+        if (typeof t === 'function') ariaEl.setAttribute('aria-label', t(season.titleKey));
+    }
+    if (checkbox) {
+        checkbox.checked = isSeasonalThemeEnabled();
+    }
+}
+
+function applySeasonalTheme() {
+    const season = getActiveSeasonalTheme();
+    updateSeasonalSettingsUI(season);
+
+    const overlay = document.getElementById('search-seasonal-overlay');
+    const selectTrigger = document.querySelector('.select-trigger');
+    if (!season || !isSeasonalThemeEnabled()) {
+        delete document.body.dataset.season;
+        if (overlay) {
+            overlay.innerHTML = '';
+            delete overlay.dataset.renderedSeason;
+        }
+        if (selectTrigger) {
+            const oldGrain = selectTrigger.querySelector('.select-seasonal-grain');
+            if (oldGrain) oldGrain.remove();
+        }
+        return;
+    }
+
+    document.body.dataset.season = season.id;
+    if (overlay && overlay.dataset.renderedSeason !== season.id && typeof season.renderSearchOverlay === 'function') {
+        season.renderSearchOverlay(overlay);
+        overlay.dataset.renderedSeason = season.id;
+    }
+    if (season.id === 'winter' && selectTrigger && !selectTrigger.querySelector('.select-seasonal-grain')) {
+        const grain = document.createElement('span');
+        grain.className = 'select-seasonal-grain';
+        grain.setAttribute('aria-hidden', 'true');
+        selectTrigger.appendChild(grain);
+    }
+}
+
+function setSeasonalThemeMode(enabled) {
+    try {
+        localStorage.setItem(SEASONAL_STORAGE_KEY, enabled ? 'true' : 'false');
+    } catch (_) {}
+    applySeasonalTheme();
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', applySeasonalTheme);
+} else {
+    applySeasonalTheme();
+}

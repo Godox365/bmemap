@@ -72,7 +72,9 @@
     "reset_settings": "Beállítások alaphelyzetbe állítása",
     "impressum_link": "Impresszum & Jogi Nyilatkozat",
     "campus_pois_title": "BKK és MOL Bubi pontok",
-    "campus_pois_hint": "Tömegközlekedési megállók és MOL Bubi állomások mutatása campus nézetben."
+    "campus_pois_hint": "Tömegközlekedési megállók és MOL Bubi állomások mutatása campus nézetben.",
+    "seasonal_winter_title": "Téli hangulat",
+    "seasonal_winter_hint": "Jeges és havas megjelenés a kezelőfelületen a téli időszakban."
   },
   "hints": {
     "stairs": "Csak akkor lift, ha nincs más út.",
