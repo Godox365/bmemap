@@ -384,7 +384,8 @@
             backdrop-filter: blur(5px);
         }
         #settings-modal.visible,
-        #impressum-modal.visible { opacity: 1; pointer-events: auto; }
+        #impressum-modal.visible,
+        #report-modal.visible { opacity: 1; pointer-events: auto; }
         
         .settings-card {
             background: var(--bg-surface); /* Változó */
@@ -407,9 +408,10 @@
             overflow: hidden;
         }
 
-        /* És az animáció is vonatkozzon mindkettőre */
+        /* És az animáció is vonatkozzon mindegyikre */
         #settings-modal.visible .settings-card,
-        #impressum-modal.visible .settings-card { transform: scale(1); }
+        #impressum-modal.visible .settings-card,
+        #report-modal.visible .settings-card { transform: scale(1); }
 
         .settings-header { 
             display: flex; 
@@ -5024,4 +5026,223 @@ body.light-mode .route-card-time.speed-slow   { color: #c2410c; }
     color: #2563eb;
     font-weight: 600;
     text-decoration: none;
+}
+
+
+/* ==========================================================================
+   IN-APP REPORT / CROWDSOURCING (#5)
+   ========================================================================== */
+.sheet-report-container {
+    display: flex;
+    justify-content: center;
+    padding: 12px 0 4px;
+    margin-top: 8px;
+}
+
+.btn-sheet-report {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-sub);
+    font-family: inherit;
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    opacity: 0.78;
+    transition: opacity 0.18s ease, background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.btn-sheet-report .material-symbols-outlined {
+    font-size: 16px;
+}
+
+.btn-sheet-report:hover,
+.btn-sheet-report:focus-visible {
+    opacity: 1;
+    color: var(--text-main);
+    background: var(--bg-button-glass);
+    border-color: var(--border-color);
+    outline: none;
+}
+
+.btn-sheet-report:active {
+    transform: scale(0.98);
+}
+
+.report-modal-card {
+    max-width: 420px;
+}
+
+.report-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px 22px 22px 22px;
+    box-sizing: border-box;
+    overflow-y: auto;
+}
+
+.report-context-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 13px;
+    border-radius: 14px;
+    background: var(--bg-element);
+    border: 1px solid var(--border-color);
+    color: var(--text-main);
+    font-size: 0.84rem;
+    font-weight: 500;
+    line-height: 1.35;
+    overflow: hidden;
+}
+
+.report-context-badge .material-symbols-outlined {
+    font-size: 18px;
+    flex-shrink: 0;
+    color: var(--color-ui-active);
+}
+
+#report-context-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.report-category-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.report-chip {
+    padding: 7px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background: transparent;
+    color: var(--text-sub);
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.1s ease;
+}
+
+.report-chip:hover {
+    color: var(--text-main);
+    background: var(--bg-button-glass);
+}
+
+.report-chip:active {
+    transform: scale(0.97);
+}
+
+.report-chip.active {
+    background: var(--color-ui-active);
+    color: var(--color-ui-active-text);
+    border-color: var(--color-ui-active);
+}
+
+.report-honeypot {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.report-textarea {
+    width: 100%;
+    box-sizing: border-box;
+    height: 112px;
+    resize: none;
+    padding: 12px 14px;
+    border-radius: 16px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-element);
+    color: var(--text-main);
+    font-family: inherit;
+    font-size: 0.9rem;
+    line-height: 1.45;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.report-textarea::placeholder {
+    color: var(--text-sub);
+    opacity: 0.75;
+}
+
+.report-textarea:focus {
+    outline: none;
+    border-color: var(--color-ui-active);
+    box-shadow: 0 0 0 2px rgba(138, 36, 50, 0.25);
+}
+
+.report-error {
+    color: #ef5350;
+    font-size: 0.82rem;
+    line-height: 1.35;
+    margin-top: -4px;
+}
+
+.report-modal-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.report-btn-cancel,
+.report-btn-submit {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 11px 16px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+    transition: opacity 0.15s ease, transform 0.1s ease, background-color 0.15s ease;
+}
+
+.report-btn-cancel {
+    background: var(--bg-element);
+    color: var(--text-main);
+}
+
+.report-btn-cancel:hover {
+    opacity: 0.88;
+}
+
+.report-btn-submit {
+    background: var(--color-ui-active);
+    color: var(--color-ui-active-text);
+}
+
+.report-btn-submit .material-symbols-outlined {
+    font-size: 18px;
+}
+
+.report-btn-submit:hover:not(:disabled) {
+    opacity: 0.92;
+}
+
+.report-btn-cancel:active,
+.report-btn-submit:active:not(:disabled) {
+    transform: scale(0.98);
+}
+
+.report-btn-submit:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }

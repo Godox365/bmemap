@@ -449,5 +449,22 @@
     "action_view": "Megtekintés",
     "action_open": "Megnyitás",
     "no_news": "Jelenleg nincsenek új hírek."
+  },
+  "report": {
+    "trigger_default": "Hiba jelentése / Javaslat",
+    "trigger_new_point": "Új pont javaslata / Hiba jelentése",
+    "modal_title": "Hiba jelentése / Javaslat",
+    "placeholder": "Írd le röviden, mi a probléma vagy mit javasolsz...",
+    "submit": "Küldés",
+    "submitting": "Küldés...",
+    "cat_wrong_data": "Hibás adat",
+    "cat_wrong_location": "Rossz helyen van",
+    "cat_missing_info": "Hiányzó infó",
+    "cat_new_point": "Új pont javaslata",
+    "cat_map_error": "Térképhiba",
+    "cat_other": "Egyéb",
+    "error_too_short": "Kérlek, írj legalább 3 karaktert!",
+    "error_failed": "Nem sikerült elküldeni. Kérlek, próbáld újra később!",
+    "success": "Köszönjük, a jelentést elküldtük!"
   }
 }

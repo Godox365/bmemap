@@ -449,5 +449,22 @@
     "action_view": "View",
     "action_open": "Open",
     "no_news": "No new announcements at this time."
+  },
+  "report": {
+    "trigger_default": "Report issue / Suggest edit",
+    "trigger_new_point": "Suggest new place / Report issue",
+    "modal_title": "Report issue / Suggestion",
+    "placeholder": "Briefly describe the issue or what you'd like to add...",
+    "submit": "Send",
+    "submitting": "Sending...",
+    "cat_wrong_data": "Wrong info",
+    "cat_wrong_location": "Wrong location",
+    "cat_missing_info": "Missing info",
+    "cat_new_point": "Suggest new place",
+    "cat_map_error": "Map error",
+    "cat_other": "Other",
+    "error_too_short": "Please enter at least 3 characters.",
+    "error_failed": "Failed to send report. Please try again later.",
+    "success": "Thank you, your report has been sent!"
   }
 }

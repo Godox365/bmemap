@@ -7776,6 +7776,19 @@ function openSheet(feature, skipFly = false, options = {}) {
     const isBuildingFeat = p._isBuilding || p._isCampusOverview || p.room === 'building' || p.building || feature._isBuilding;
     const isCustomPin = Boolean(feature._isCustomPin || p._isCustomPin);
 
+    const reportContainer = document.getElementById('sheet-report-container');
+    if (reportContainer) {
+        reportContainer.style.display = 'flex';
+        const reportLabelEl = document.getElementById('btn-sheet-report-label');
+        if (reportLabelEl) {
+            const labelKey = isCustomPin ? 'report.trigger_new_point' : 'report.trigger_default';
+            reportLabelEl.setAttribute('data-i18n', labelKey);
+            reportLabelEl.textContent = typeof t === 'function'
+                ? t(labelKey)
+                : (isCustomPin ? 'Új pont javaslata / Hiba jelentése' : 'Hiba jelentése / Javaslat');
+        }
+    }
+
     const footer = document.querySelector('.sheet-footer');
     if (footer) footer.style.display = 'flex';
     const navToBtn = document.querySelector('.btn-nav-to');
@@ -15189,7 +15202,7 @@ function getPeekHeight() {
  * Elkerüli a flex: 1 által mesterségesen kifeszített méretek (content.scrollHeight) téves mérését.
  * @returns {number} A belső elemek tényleges magassága pixelben.
  */
-function getScrollContentHeight() {
+function getScrollContentHeight({ includeReport = false } = {}) {
     if (!content) return 0;
     const nearby = document.getElementById('nearby-menu-container');
     if (nearby && nearby.style.display !== 'none' && nearby.offsetHeight > 0) {
@@ -15199,18 +15212,30 @@ function getScrollContentHeight() {
     if (itinerary && itinerary.style.display !== 'none' && itinerary.offsetHeight > 0) {
         return itinerary.offsetHeight;
     }
+
+    let reportH = 0;
+    if (includeReport) {
+        const reportEl = document.getElementById('sheet-report-container');
+        if (reportEl && reportEl.style.display !== 'none' && reportEl.offsetHeight > 0) {
+            const mt = parseFloat(window.getComputedStyle(reportEl).marginTop) || 0;
+            reportH = reportEl.offsetHeight + mt;
+        }
+    }
+
     const dataContainer = document.getElementById('room-data-container');
     if (dataContainer && dataContainer.style.display !== 'none' && dataContainer.offsetHeight > 0) {
-        return dataContainer.offsetHeight;
+        return dataContainer.offsetHeight + reportH;
     }
     let sum = 0;
     for (const child of content.children) {
+        if (child.id === 'sheet-report-container' || child.classList.contains('sheet-bottom-spacer')) {
+            continue;
+        }
         if (child.style.display !== 'none') {
             sum += (child.offsetHeight || 0);
         }
     }
-    if (sum > 0) return sum;
-    return content.scrollHeight || 0;
+    return sum + reportH;
 }
 
 const SHEET_AUTO_MAX_RATIO = 0.48;
@@ -15218,10 +15243,11 @@ const SHEET_AUTO_MAX_RATIO = 0.48;
 /**
  * Kiszámítja a panel természetes (teljes) magasságát a valóban látható fix elemek
  * és a belső tartalom pontos összege alapján.
+ * @param {{includeReport?: boolean}} [options]
  * @returns {number} A teljes tartalomhoz szükséges magasság pixelben.
  */
-function getNaturalSheetHeight() {
-    const contentH = getScrollContentHeight();
+function getNaturalSheetHeight({ includeReport = false } = {}) {
+    const contentH = getScrollContentHeight({ includeReport });
     const chromeH = getSheetChromeHeight();
     if (contentH <= 0) return getPeekHeight();
     const isNav = Boolean(header && header.classList.contains('nav-mode'));
@@ -15238,7 +15264,7 @@ function getNaturalSheetHeight() {
  */
 function getAutoHeight() {
     const peekH = getPeekHeight();
-    const naturalH = getNaturalSheetHeight();
+    const naturalH = getNaturalSheetHeight({ includeReport: false });
     const autoCap = Math.round(window.innerHeight * SHEET_AUTO_MAX_RATIO);
     return Math.max(peekH, Math.min(naturalH, autoCap));
 }
@@ -15251,7 +15277,7 @@ function getAutoHeight() {
  */
 function getFullHeight() {
     const peekH = getPeekHeight();
-    const naturalH = getNaturalSheetHeight();
+    const naturalH = getNaturalSheetHeight({ includeReport: true });
     return Math.max(peekH, Math.min(naturalH, window.innerHeight));
 }
 
@@ -15261,7 +15287,7 @@ function getFullHeight() {
  */
 function _getSnapPoints() {
     const peek = getPeekHeight();
-    const natural = getNaturalSheetHeight();
+    const natural = getNaturalSheetHeight({ includeReport: true });
     const auto = getAutoHeight();
     const full = getFullHeight();
     return {
@@ -15920,74 +15946,83 @@ function showToast(message) {
  * majd automatikusan a felhasználó vágólapjára másolja azt.
  * Képes teljes útvonalak (navigáció) vagy egyedi kiválasztott helyszínek megosztására.
  */
+function buildFeatureShareUrl(feature) {
+    if (!feature) return window.location.href;
+    let payload = { b: currentBuildingKey };
+    const p = feature.properties || {};
+    const isCustomPin = Boolean(feature._isCustomPin || p._isCustomPin);
+    const isCampusPoi = Boolean(p.isCampusPoi || feature.isCampusPoi);
+    const isBuilding = p._isBuilding || p._isCampusOverview || p.room === 'building' || p.building || feature._isBuilding;
+
+    if (isCampusPoi) {
+        payload = {
+            mode: 'campus_poi',
+            id: feature.id || p.id,
+            poiType: p.poiType,
+            name: p.name
+        };
+    } else if (isCustomPin) {
+        payload = {
+            b: currentBuildingKey,
+            mode: 'coord',
+            lvl: p.level || currentLevel,
+            lat: p._lat !== undefined ? p._lat : (feature.geometry && feature.geometry.coordinates[1]),
+            lon: p._lng !== undefined ? p._lng : (feature.geometry && feature.geometry.coordinates[0]),
+            near: p._nearRoom || undefined
+        };
+    } else if (isBuilding) {
+        const bKey = (p._buildingKey || p.code || p.ref || p.key || (typeof feature.id === 'string' && feature.id.replace(/^campus_/, '')) || '').toUpperCase();
+        payload = {
+            b: bKey,
+            mode: 'building',
+            id: feature.id || `campus_${bKey}`,
+            key: bKey
+        };
+    } else {
+        payload.mode = 'loc';
+        payload.t = getFeatureId(feature);
+    }
+
+    const jsonStr = JSON.stringify(payload);
+    const encoded = btoa(encodeURIComponent(jsonStr).replace(/%([0-9A-F]{2})/g,
+        function toSolidBytes(match, p1) { return String.fromCharCode('0x' + p1); }));
+    const url = new URL(window.location.href);
+    url.searchParams.set('share', encoded);
+    return url.toString();
+}
+
 function shareCurrentState() {
-    let payload = { b: currentBuildingKey }; 
+    let urlString = '';
 
     if (activeRouteData) {
         // --- ÚTVONAL MEGOSZTÁSI MÓD ---
-        payload.mode = 'route';
-        payload.s = getFeatureId(activeRouteData.start); 
-        payload.e = getFeatureId(activeRouteData.end);
+        const payload = {
+            b: currentBuildingKey,
+            mode: 'route',
+            s: getFeatureId(activeRouteData.start),
+            e: getFeatureId(activeRouteData.end)
+        };
         if (activeRouteData.isMultiBuilding) {
             payload.mb = 1;
             payload.sb = activeRouteData.sourceBuilding || currentBuildingKey;
             payload.tb = activeRouteData.targetBuilding || currentBuildingKey;
         }
+        const jsonStr = JSON.stringify(payload);
+        const encoded = btoa(encodeURIComponent(jsonStr).replace(/%([0-9A-F]{2})/g,
+            function toSolidBytes(match, p1) { return String.fromCharCode('0x' + p1); }));
+        const url = new URL(window.location.href);
+        url.searchParams.set('share', encoded);
+        urlString = url.toString();
     } else if (selectedFeature) {
-        const p = selectedFeature.properties || {};
-        const isCustomPin = Boolean(selectedFeature._isCustomPin || p._isCustomPin);
-        const isCampusPoi = Boolean(p.isCampusPoi || selectedFeature.isCampusPoi);
-        const isBuilding = p._isBuilding || p._isCampusOverview || p.room === 'building' || p.building || selectedFeature._isBuilding;
-        if (isCampusPoi) {
-            payload = {
-                mode: 'campus_poi',
-                id: selectedFeature.id || p.id,
-                poiType: p.poiType,
-                name: p.name
-            };
-        } else if (isCustomPin) {
-            payload = {
-                b: currentBuildingKey,
-                mode: 'coord',
-                lvl: p.level || currentLevel,
-                lat: p._lat !== undefined ? p._lat : (selectedFeature.geometry && selectedFeature.geometry.coordinates[1]),
-                lon: p._lng !== undefined ? p._lng : (selectedFeature.geometry && selectedFeature.geometry.coordinates[0]),
-                near: p._nearRoom || undefined
-            };
-        } else if (isBuilding) {
-            // --- ÉPÜLET MEGOSZTÁSI MÓD ---
-            const bKey = (p._buildingKey || p.code || p.ref || p.key || (typeof selectedFeature.id === 'string' && selectedFeature.id.replace(/^campus_/, '')) || '').toUpperCase();
-            payload = {
-                b: bKey,
-                mode: 'building',
-                id: selectedFeature.id || `campus_${bKey}`,
-                key: bKey
-            };
-        } else {
-            // --- EGYEDI HELYSZÍN MEGOSZTÁSI MÓD ---
-            payload.mode = 'loc';
-            payload.t = getFeatureId(selectedFeature);
-        }
+        urlString = buildFeatureShareUrl(selectedFeature);
     } else {
         // Megszakítás: nincs megosztható állapot
         return; 
     }
 
-    // --- ADATKÓDOLÁS (Serialization & Encoding) ---
-    // Az objektum JSON formátummá alakítása
-    const jsonStr = JSON.stringify(payload);
-    
-    // Biztonságos Base64 kódolás generálása UTF-8 karakterek (pl. ékezetek) támogatásával
-    const encoded = btoa(encodeURIComponent(jsonStr).replace(/%([0-9A-F]{2})/g,
-        function toSolidBytes(match, p1) { return String.fromCharCode('0x' + p1); }));
-
-    // A jelenlegi böngésző URL-jének feldolgozása és a kódolt adatcsomag hozzáfűzése a lekérdezési paraméterekhez
-    const url = new URL(window.location.href);
-    url.searchParams.set('share', encoded);
-
     // --- VÁGÓLAPRA MÁSOLÁS ---
     // Kísérlet a generált URL vágólapra helyezésére a Clipboard API használatával
-    navigator.clipboard.writeText(url.toString()).then(() => {
+    navigator.clipboard.writeText(urlString).then(() => {
         // Sikeres másolás esetén értesítés megjelenítése
         showToast(typeof t === 'function' ? t('toasts.link_copied') : "Link másolva!");
     }).catch(err => {
@@ -18163,3 +18198,231 @@ function _renderBkkGroups(container, data, lat, lon, poiType, stopName, fallback
     }
     syncHeight();
 }
+
+
+// ============================================================================
+// IN-APP REPORT / CROWDSOURCING (#5)
+// ============================================================================
+
+let _reportSelectedCategory = '';
+let _reportContextCache = null;
+
+function _extractFeatureCoords(feature) {
+    if (!feature) return '';
+    const p = feature.properties || {};
+    if (Number.isFinite(p._lat) && Number.isFinite(p._lng)) {
+        return `${Number(p._lat).toFixed(6)}, ${Number(p._lng).toFixed(6)}`;
+    }
+    const g = feature.geometry;
+    if (!g || !g.coordinates) return '';
+    try {
+        if (g.type === 'Point' && g.coordinates.length >= 2) {
+            return `${Number(g.coordinates[1]).toFixed(6)}, ${Number(g.coordinates[0]).toFixed(6)}`;
+        }
+        if (typeof turf !== 'undefined' && typeof turf.centerOfMass === 'function') {
+            const c = turf.centerOfMass(feature);
+            if (c && c.geometry && c.geometry.coordinates) {
+                return `${Number(c.geometry.coordinates[1]).toFixed(6)}, ${Number(c.geometry.coordinates[0]).toFixed(6)}`;
+            }
+        }
+    } catch (_) {
+        // Fallback below
+    }
+    return '';
+}
+
+function collectReportContext() {
+    const feature = typeof selectedFeature !== 'undefined' ? selectedFeature : null;
+    const p = (feature && feature.properties) || {};
+    const isCustomPin = Boolean(feature && (feature._isCustomPin || p._isCustomPin));
+    const isCampusPoi = Boolean(feature && (p.isCampusPoi || feature.isCampusPoi));
+    const isBuilding = Boolean(feature && (p._isBuilding || p._isCampusOverview || p.room === 'building' || p.building || feature._isBuilding));
+
+    let type = 'Terem';
+    if (isCustomPin) type = 'Új pont (egyéni koordináta)';
+    else if (isCampusPoi) type = 'POI';
+    else if (isBuilding) type = 'Épület';
+
+    const titleEl = document.getElementById('sheet-title');
+    const name = (titleEl && titleEl.textContent ? titleEl.textContent.trim() : '')
+        || p.name || p.ref || (isCustomPin ? 'Egyéni pont' : 'Ismeretlen');
+
+    let location = 'Kültér';
+    if (isBuilding) {
+        const bKey = (p._buildingKey || p.code || p.ref || p.key || '').toUpperCase();
+        location = bKey ? `${bKey} épület` : 'BME Kampusz';
+    } else if (!isCampusPoi && typeof currentBuildingKey !== 'undefined' && currentBuildingKey && currentBuildingKey !== 'CAMPUS') {
+        const lvl = (p.level !== undefined && p.level !== null && String(p.level) !== '')
+            ? String(p.level)
+            : (typeof currentLevel !== 'undefined' && currentLevel !== null ? String(currentLevel) : '');
+        location = lvl ? `${currentBuildingKey} épület, ${lvl}. emelet` : `${currentBuildingKey} épület`;
+    }
+
+    const coords = _extractFeatureCoords(feature);
+    const link = feature ? buildFeatureShareUrl(feature) : window.location.href;
+
+    return { isCustomPin, type, name, location, coords, link };
+}
+
+function openReportModal() {
+    const modal = document.getElementById('report-modal');
+    if (!modal) return;
+
+    _reportContextCache = collectReportContext();
+
+    const ctxTextEl = document.getElementById('report-context-text');
+    if (ctxTextEl) {
+        const parts = [_reportContextCache.name];
+        if (_reportContextCache.isCustomPin && _reportContextCache.coords) {
+            parts.push(_reportContextCache.coords);
+        } else if (_reportContextCache.location) {
+            parts.push(_reportContextCache.location);
+        }
+        ctxTextEl.textContent = parts.filter(Boolean).join(' · ');
+    }
+
+    const chipsContainer = document.getElementById('report-category-chips');
+    if (chipsContainer) {
+        const categories = _reportContextCache.isCustomPin
+            ? [
+                { key: 'report.cat_new_point', value: 'Új pont javaslata', fallback: 'Új pont javaslata' },
+                { key: 'report.cat_map_error', value: 'Térképhiba', fallback: 'Térképhiba' },
+                { key: 'report.cat_other', value: 'Egyéb', fallback: 'Egyéb' }
+            ]
+            : [
+                { key: 'report.cat_wrong_data', value: 'Hibás adat', fallback: 'Hibás adat' },
+                { key: 'report.cat_wrong_location', value: 'Rossz helyen van', fallback: 'Rossz helyen van' },
+                { key: 'report.cat_missing_info', value: 'Hiányzó infó', fallback: 'Hiányzó infó' },
+                { key: 'report.cat_other', value: 'Egyéb', fallback: 'Egyéb' }
+            ];
+
+        _reportSelectedCategory = categories[0].value;
+        chipsContainer.innerHTML = '';
+        categories.forEach((cat, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'report-chip' + (idx === 0 ? ' active' : '');
+            btn.setAttribute('role', 'radio');
+            btn.setAttribute('aria-checked', idx === 0 ? 'true' : 'false');
+            btn.textContent = typeof t === 'function' ? t(cat.key) : cat.fallback;
+            btn.addEventListener('click', () => {
+                _reportSelectedCategory = cat.value;
+                chipsContainer.querySelectorAll('.report-chip').forEach((el) => {
+                    el.classList.remove('active');
+                    el.setAttribute('aria-checked', 'false');
+                });
+                btn.classList.add('active');
+                btn.setAttribute('aria-checked', 'true');
+            });
+            chipsContainer.appendChild(btn);
+        });
+    }
+
+    const errEl = document.getElementById('report-error');
+    if (errEl) {
+        errEl.style.display = 'none';
+        errEl.textContent = '';
+    }
+
+    const submitBtn = document.getElementById('btn-report-submit');
+    const submitLabel = document.getElementById('btn-report-submit-label');
+    if (submitBtn) submitBtn.disabled = false;
+    if (submitLabel) {
+        submitLabel.textContent = typeof t === 'function' ? t('report.submit') : 'Küldés';
+    }
+
+    modal.classList.add('visible');
+    if (typeof dismissAnnouncementPill === 'function') dismissAnnouncementPill();
+}
+
+function closeReportModal() {
+    const modal = document.getElementById('report-modal');
+    if (modal) modal.classList.remove('visible');
+}
+
+async function submitReport() {
+    const textarea = document.getElementById('report-message');
+    const honeypot = document.getElementById('report-honeypot');
+    const errEl = document.getElementById('report-error');
+    const submitBtn = document.getElementById('btn-report-submit');
+    const submitLabel = document.getElementById('btn-report-submit-label');
+
+    const message = textarea ? textarea.value.trim() : '';
+    if (message.length < 3) {
+        if (errEl) {
+            errEl.textContent = typeof t === 'function' ? t('report.error_too_short') : 'Kérlek, írj legalább 3 karaktert!';
+            errEl.style.display = 'block';
+        }
+        if (textarea) textarea.focus();
+        return;
+    }
+
+    if (errEl) {
+        errEl.style.display = 'none';
+        errEl.textContent = '';
+    }
+
+    if (submitBtn) submitBtn.disabled = true;
+    if (submitLabel) {
+        submitLabel.textContent = typeof t === 'function' ? t('report.submitting') : 'Küldés...';
+    }
+
+    const ctx = _reportContextCache || collectReportContext();
+
+    try {
+        const res = await fetch('/api/report', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                type: ctx.type,
+                category: _reportSelectedCategory || 'Egyéb',
+                name: ctx.name,
+                location: ctx.location,
+                coords: ctx.coords,
+                link: ctx.link,
+                message,
+                website: honeypot ? honeypot.value : ''
+            })
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+        }
+
+        if (textarea) textarea.value = '';
+        if (honeypot) honeypot.value = '';
+        closeReportModal();
+        if (typeof showToast === 'function') {
+            showToast(typeof t === 'function' ? t('report.success') : 'Köszönjük, a jelentést elküldtük!');
+        }
+    } catch (_) {
+        if (errEl) {
+            errEl.textContent = typeof t === 'function' ? t('report.error_failed') : 'Nem sikerült elküldeni. Kérlek, próbáld újra később!';
+            errEl.style.display = 'block';
+        }
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+        if (submitLabel) {
+            submitLabel.textContent = typeof t === 'function' ? t('report.submit') : 'Küldés';
+        }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const reportModal = document.getElementById('report-modal');
+    if (reportModal) {
+        reportModal.addEventListener('click', (e) => {
+            if (e.target === reportModal) closeReportModal();
+        });
+    }
+});
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        const reportModal = document.getElementById('report-modal');
+        if (reportModal && reportModal.classList.contains('visible')) {
+            closeReportModal();
+        }
+    }
+});
