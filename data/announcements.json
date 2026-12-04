@@ -1,5 +1,22 @@
 [
   {
+    "id": "2026-12-release",
+    "date": "2026-12-04",
+    "popup": false,
+    "badge": {
+      "hu": "Frissítés",
+      "en": "Update"
+    },
+    "title": {
+      "hu": "Navigáció, BKK/Bubi, hibajelentés",
+      "en": "Navigation, BKK/Bubi, reporting"
+    },
+    "description": {
+      "hu": "• Többépületes és kültéri útvonaltervezés\n• Új, több-útvonalas navigációs panel és térképen választás\n• Élő BKK indulások és MOL Bubi állomások a kampusz nézetben\n• Alkalmazáson belüli hibajelentés és új pontok javaslata\n• Automatikus GPS-alapú épületfelismerés és utolsó épület megjegyzése\n• Tartalomhoz igazodó mobil bottom sheet és oldalsávos témaszerkesztő (desktop)",
+      "en": "• Multi-building and outdoor routing\n• New multi-route navigation panel with map picking\n• Live BKK departures and MOL Bubi stations in campus view\n• In-app issue reporting and new point suggestions\n• Non-intrusive GPS building detection and last building memory\n• Content-sized mobile bottom sheet and desktop side-panel theme editor"
+    }
+  },
+  {
     "id": "announcement-k3-r4-in-progress",
     "date": "2026-09-26",
     "popup": false,
