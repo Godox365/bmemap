@@ -5039,6 +5039,11 @@ body.light-mode .route-card-time.speed-slow   { color: #c2410c; }
     margin-top: 8px;
 }
 
+body.nav-active #bottom-sheet:not(.nav-peek) #sheet-report-container,
+#bottom-sheet:has(.sheet-header.nav-mode) #sheet-report-container {
+    display: none !important;
+}
+
 .btn-sheet-report {
     display: inline-flex;
     align-items: center;
