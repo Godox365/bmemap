@@ -7857,8 +7857,9 @@ function openSheet(feature, skipFly = false, options = {}) {
     const starBtn = document.getElementById('btn-favorite');
     if (starBtn) starBtn.style.display = (isBuildingFeat || isCustomPin) ? 'none' : 'flex';
 
+    const isCampusPoiBtn = Boolean(p.isCampusPoi || feature.isCampusPoi);
     const nearbyBtn = document.querySelector('.btn-nearby');
-    if (nearbyBtn) nearbyBtn.style.display = (isBuildingFeat || isCustomPin) ? 'none' : 'flex';
+    if (nearbyBtn) nearbyBtn.style.display = (isBuildingFeat || isCustomPin || isCampusPoiBtn) ? 'none' : 'flex';
     
     const dataContainer = document.getElementById('room-data-container');
 
@@ -9710,8 +9711,14 @@ function resolveNavEndpointDisplayName(feature, buildingKey) {
 }
 
 function resolveNavEndpointIcon(feature, isCustomPin) {
-    if (isCustomPin) return 'push_pin';
     const p = (feature && feature.properties) || {};
+    if (p.isCampusPoi) {
+        if (p.poiType === 'metro') return 'subway';
+        if (p.poiType === 'tram') return 'tram';
+        if (p.poiType === 'bus') return 'directions_bus';
+        if (p.poiType === 'bubi') return 'pedal_bike';
+    }
+    if (isCustomPin) return 'push_pin';
     if (typeof getToiletInfo === 'function' && getToiletInfo(feature)) return 'wc';
     if (p.highway === 'elevator' || p.amenity === 'elevator' || p.elevator === 'yes') return 'elevator';
     if (p.highway === 'steps' || p.stairs === 'yes' || p.room === 'stairs' || p.indoor === 'steps') return 'stairs';
@@ -9727,8 +9734,10 @@ function toNavEndpoint(feature) {
     if (isMainEntranceFeature(feature)) return makeMainEntranceEndpoint(feature._buildingKey || currentBuildingKey);
     const p = feature.properties || {};
     const isCustomPin = Boolean(feature._isCustomPin || p._isCustomPin);
+    const isCampusPoi = Boolean(p.isCampusPoi || feature.isCampusPoi);
+    const isCoordLike = isCustomPin || isCampusPoi;
     const b = (feature._buildingKey || p._buildingKey || currentBuildingKey || "").toUpperCase();
-    const lvl = (typeof getLevelsFromFeature === 'function' ? getLevelsFromFeature(feature)[0] : null) || p.level || currentLevel || "0";
+    const lvl = isCampusPoi ? "0" : ((typeof getLevelsFromFeature === 'function' ? getLevelsFromFeature(feature)[0] : null) || p.level || currentLevel || "0");
     let lat, lng;
     if (feature.geometry && feature.geometry.type === 'Point') {
         lng = feature.geometry.coordinates[0];
@@ -9740,11 +9749,16 @@ function toNavEndpoint(feature) {
             lat = c.geometry.coordinates[1];
         } catch (e) {}
     }
-    const name = resolveNavEndpointDisplayName(feature, b);
+    const name = isCampusPoi ? (p.name || 'POI') : resolveNavEndpointDisplayName(feature, b);
     const bName = typeof getBuildingName === 'function' ? getBuildingName(b) : `${b} épület`;
-    const subTitle = isCustomPin
-        ? (p._subTitle || '')
-        : (typeof t === 'function' ? t('nav_panel.building_level', { building: bName, level: lvl }) : `${b} épület, ${lvl}. szint`);
+    const poiTypeSub = isCampusPoi
+        ? (_tPoi(`poi.type.${p.poiType}`, p.poiType === 'bubi' ? 'MOL Bubi állomás' : 'BKK megálló'))
+        : '';
+    const subTitle = isCampusPoi
+        ? poiTypeSub
+        : (isCustomPin
+            ? (p._subTitle || '')
+            : (typeof t === 'function' ? t('nav_panel.building_level', { building: bName, level: lvl }) : `${b} épület, ${lvl}. szint`));
 
     let stableId;
     if (feature.id !== undefined && feature.id !== null && feature.id !== '') {
@@ -9762,18 +9776,19 @@ function toNavEndpoint(feature) {
     }
 
     return {
-        kind: isCustomPin ? 'coord' : 'room',
+        kind: isCoordLike ? 'coord' : 'room',
         id: stableId,
-        type: isCustomPin ? 'coord' : (p._isBuilding ? 'building' : 'room'),
+        type: isCoordLike ? 'coord' : (p._isBuilding ? 'building' : 'room'),
         name: name,
         subTitle: subTitle,
-        buildingKey: b,
+        buildingKey: isCampusPoi ? '' : b,
         level: lvl,
         lat: lat,
         lng: lng,
         feature: feature,
         remote: null,
-        isCustomPin: isCustomPin,
+        isCustomPin: isCoordLike,
+        isCampusPoi: isCampusPoi,
         icon: resolveNavEndpointIcon(feature, isCustomPin)
     };
 }
@@ -10085,7 +10100,11 @@ const NavPanel = {
         }
 
         if (doRestore && prevRestore && typeof openSheet === 'function') {
-            openSheet(prevRestore);
+            if (prevRestore.properties && prevRestore.properties.isCampusPoi && typeof openCampusPoiSheet === 'function') {
+                openCampusPoiSheet(prevRestore);
+            } else {
+                openSheet(prevRestore);
+            }
         } else if (typeof closeSheet === 'function') {
             closeSheet();
         }
