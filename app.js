@@ -14826,6 +14826,11 @@ function createLevelControls() {
         div.addEventListener(evt, e => e.stopPropagation());
     });
 
+    const topFrost = document.createElement('span');
+    topFrost.className = 'level-seasonal-frost level-seasonal-frost-top';
+    topFrost.setAttribute('aria-hidden', 'true');
+    div.appendChild(topFrost);
+
     availableLevels.slice().reverse().forEach(lvl => {
         const btn = document.createElement('button');
         btn.dataset.level = lvl; 
@@ -14838,6 +14843,11 @@ function createLevelControls() {
         };
         div.appendChild(btn);
     });
+
+    const bottomFrost = document.createElement('span');
+    bottomFrost.className = 'level-seasonal-frost level-seasonal-frost-bottom';
+    bottomFrost.setAttribute('aria-hidden', 'true');
+    div.appendChild(bottomFrost);
     
     const container = map.getContainer ? map.getContainer() : document.getElementById('map');
     container.appendChild(div);
