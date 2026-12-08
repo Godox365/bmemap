@@ -7929,8 +7929,9 @@ function openSheet(feature, skipFly = false, options = {}) {
     const webLink = document.getElementById('poi-website-link');
     const bubiLiveEl = document.getElementById('poi-bubi-live');
     const bkkEl = document.getElementById('poi-bkk-departures');
+    if (typeof _cancelBkkRequest === 'function') _cancelBkkRequest();
     if (bubiLiveEl) bubiLiveEl.style.display = 'none';
-    if (bkkEl) bkkEl.style.display = 'none';
+    if (bkkEl) { bkkEl.style.display = 'none'; bkkEl.innerHTML = ''; }
     if (!p.isCampusPoi && typeof clearSelectedCampusPoi === 'function') clearSelectedCampusPoi();
     
     let hasPoiData = false;
@@ -17945,7 +17946,7 @@ async function refreshBubiLiveStatus(force = false) {
     if (!force && now - _bubiLastFetchTs < 60000 && _bubiLiveMap.size > 0) return;
     _bubiLastFetchTs = now;
     try {
-        const res = await fetch('https://gbfs.urbansharing.com/molbubi.hu/station_status.json');
+        const res = await fetch('https://gbfs.urbansharing.com/molbubi.hu/station_status.json', { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
         const stations = (data && data.data && data.data.stations) || [];
@@ -17984,6 +17985,7 @@ async function refreshBubiLiveStatus(force = false) {
  * Megnyitja a meglévő bottom sheetet egy kampusz POI-hoz (parkoló, biciklitároló, Bubi, BKK megálló).
  */
 function clearSelectedCampusPoi() {
+    if (typeof _cancelBkkRequest === 'function') _cancelBkkRequest();
     if (typeof map !== 'undefined' && map.getSource && map.getSource('campus-pois-selected')) {
         map.getSource('campus-pois-selected').setData({ type: 'FeatureCollection', features: [] });
     }
@@ -18058,6 +18060,7 @@ function openCampusPoiSheet(feature) {
     if (galCont) galCont.style.display = 'none';
     if (metaEl) metaEl.style.display = 'none';
     if (bubiLiveEl) { bubiLiveEl.style.display = 'none'; bubiLiveEl.innerHTML = ''; }
+    if (typeof _cancelBkkRequest === 'function') _cancelBkkRequest();
     if (bkkEl) { bkkEl.style.display = 'none'; bkkEl.innerHTML = ''; }
 
     // MOL Bubi egységes, színes státuszkártya
@@ -18118,17 +18121,34 @@ function openCampusPoiSheet(feature) {
     });
 }
 
+let _bkkReqSeq = 0;
+let _bkkAbort = null;
+
+function _cancelBkkRequest() {
+    _bkkReqSeq++;
+    if (_bkkAbort) {
+        try { _bkkAbort.abort(); } catch (_) {}
+        _bkkAbort = null;
+    }
+}
+
 async function _loadBkkDeparturesInto(container, lat, lon, poiType, stopName, force = false) {
+    _cancelBkkRequest();
+    const seq = _bkkReqSeq;
+    const isCurrent = () => seq === _bkkReqSeq;
+
     const modeMap = { metro: 'SUBWAY', tram: 'TRAM', bus: 'BUS' };
     const mode = modeMap[poiType] || '';
     const cacheKey = `${lat.toFixed(4)}|${lon.toFixed(4)}|${mode}`;
     const bkkFallbackUrl = `https://go.bkk.hu/?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`;
+    container.dataset.bkkKey = cacheKey;
 
     const renderFallback = (msg) => {
+        if (!isCurrent()) return;
         container.innerHTML = `
             <div class="poi-bkk-fallback">
-                <span>${msg}</span>
-                <a href="${bkkFallbackUrl}" target="_blank" rel="noopener">BudapestGO ↗</a>
+                <span>${escapeHTML(msg)}</span>
+                <a href="${escapeHTML(bkkFallbackUrl)}" target="_blank" rel="noopener">BudapestGO ↗</a>
             </div>`;
     };
 
@@ -18138,23 +18158,34 @@ async function _loadBkkDeparturesInto(container, lat, lon, poiType, stopName, fo
         return;
     }
 
-    container.innerHTML = `<div class="poi-bkk-header"><span>${_tPoi('poi.bkk_loading', 'Élő indulások betöltése...')}</span></div>`;
+    container.innerHTML = `<div class="poi-bkk-header"><span>${escapeHTML(_tPoi('poi.bkk_loading', 'Élő indulások betöltése...'))}</span></div>`;
+
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    _bkkAbort = ctrl;
 
     try {
-        const res = await fetch(`/api/bkk?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&mode=${mode}`);
+        const fetchOpts = { cache: 'no-store' };
+        if (ctrl) fetchOpts.signal = ctrl.signal;
+        const res = await fetch(`/api/bkk?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&mode=${mode}`, fetchOpts);
+        if (!isCurrent()) return;
         if (!res.ok) {
             renderFallback(_tPoi('poi.bkk_unavailable', 'Élő indulások jelenleg nem elérhetők'));
             return;
         }
         const data = await res.json();
+        if (!isCurrent()) return;
         _bkkCache.set(cacheKey, { ts: Date.now(), data });
         _renderBkkGroups(container, data, lat, lon, poiType, stopName, bkkFallbackUrl);
     } catch (e) {
+        if (!isCurrent() || (e && e.name === 'AbortError')) return;
         renderFallback(_tPoi('poi.bkk_unavailable', 'Élő indulások jelenleg nem elérhetők'));
+    } finally {
+        if (_bkkAbort === ctrl) _bkkAbort = null;
     }
 }
 
 function _renderBkkGroups(container, data, lat, lon, poiType, stopName, fallbackUrl) {
+    const safeFallbackUrl = escapeHTML(fallbackUrl);
     const syncHeight = () => {
         requestAnimationFrame(() => {
             if (typeof _sheetState !== 'undefined' && _sheetState === 'peek') {
@@ -18167,8 +18198,8 @@ function _renderBkkGroups(container, data, lat, lon, poiType, stopName, fallback
     if (!data || data.configured === false) {
         container.innerHTML = `
             <div class="poi-bkk-fallback">
-                <span>${_tPoi('poi.bkk_not_configured', 'Élő BKK menetrend (BudapestGO)')}</span>
-                <a href="${fallbackUrl}" target="_blank" rel="noopener">BudapestGO ↗</a>
+                <span>${escapeHTML(_tPoi('poi.bkk_not_configured', 'Élő BKK menetrend (BudapestGO)'))}</span>
+                <a href="${safeFallbackUrl}" target="_blank" rel="noopener">BudapestGO ↗</a>
             </div>`;
         syncHeight();
         return;
@@ -18178,8 +18209,8 @@ function _renderBkkGroups(container, data, lat, lon, poiType, stopName, fallback
     if (departures.length === 0) {
         container.innerHTML = `
             <div class="poi-bkk-fallback">
-                <span>${_tPoi('poi.bkk_no_departures', 'Nincs közelgő indulás')}</span>
-                <a href="${fallbackUrl}" target="_blank" rel="noopener">BudapestGO ↗</a>
+                <span>${escapeHTML(_tPoi('poi.bkk_no_departures', 'Nincs közelgő indulás'))}</span>
+                <a href="${safeFallbackUrl}" target="_blank" rel="noopener">BudapestGO ↗</a>
             </div>`;
         syncHeight();
         return;
@@ -18187,23 +18218,29 @@ function _renderBkkGroups(container, data, lat, lon, poiType, stopName, fallback
 
     const minUnit = _tPoi('poi.bkk_min_unit', 'perc');
     const nowText = _tPoi('poi.bkk_now', 'most');
+    const hexColorRe = /^#[0-9a-fA-F]{3,8}$/;
 
     const rowsHtml = departures.map(d => {
-        const bg = d.color || (d.type === 'TRAM' ? '#FFD800' : (d.type === 'SUBWAY' ? '#009B48' : '#009EE3'));
-        const fg = d.textColor || (d.type === 'TRAM' ? '#111111' : '#ffffff');
+        const defaultBg = d.type === 'TRAM' ? '#FFD800' : (d.type === 'SUBWAY' ? '#009B48' : '#009EE3');
+        const defaultFg = d.type === 'TRAM' ? '#111111' : '#ffffff';
+        const bg = (typeof d.color === 'string' && hexColorRe.test(d.color)) ? d.color : defaultBg;
+        const fg = (typeof d.textColor === 'string' && hexColorRe.test(d.textColor)) ? d.textColor : defaultFg;
         const timeTxt = d.mins <= 0 ? nowText : `${d.mins} ${minUnit}`;
+        const safeRoute = escapeHTML(d.routeShortName);
+        const safeHeadsign = escapeHTML(d.headsign);
+        const safeTime = escapeHTML(timeTxt);
         return `
             <div class="poi-bkk-row">
-                <span class="poi-bkk-badge" style="background:${bg};color:${fg};">${d.routeShortName}</span>
-                <span class="poi-bkk-headsign" title="${d.headsign}">→ ${d.headsign}</span>
-                <span class="poi-bkk-times"><span class="${d.realtime ? 'poi-bkk-time-rt' : ''}">${timeTxt}</span></span>
+                <span class="poi-bkk-badge" style="background:${bg};color:${fg};">${safeRoute}</span>
+                <span class="poi-bkk-headsign" title="${safeHeadsign}">→ ${safeHeadsign}</span>
+                <span class="poi-bkk-times"><span class="${d.realtime ? 'poi-bkk-time-rt' : ''}">${safeTime}</span></span>
             </div>`;
     }).join('');
 
     container.innerHTML = `
         <div class="poi-bkk-header">
-            <span>${_tPoi('poi.bkk_departures_title', 'Következő indulások')}</span>
-            <button type="button" class="poi-bkk-refresh-btn" id="poi-bkk-refresh-btn">↻ ${_tPoi('poi.refresh', 'Frissítés')}</button>
+            <span>${escapeHTML(_tPoi('poi.bkk_departures_title', 'Következő indulások'))}</span>
+            <button type="button" class="poi-bkk-refresh-btn" id="poi-bkk-refresh-btn">↻ ${escapeHTML(_tPoi('poi.refresh', 'Frissítés'))}</button>
         </div>
         ${rowsHtml}`;
 

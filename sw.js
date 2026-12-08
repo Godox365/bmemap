@@ -105,6 +105,14 @@ self.addEventListener('fetch', (e) => {
 
     const url = new URL(e.request.url);
 
+    // 0. Élő / dinamikus API-k: a SW NEM kezeli (se cache, se SWR).
+    // A gyorsítótárazás a Cloudflare (Cache-Control) és az app.js memóriacache dolga.
+    // (#13: ignoreSearch miatt minden /api/bkk kérés ugyanazt a megállót kapta vissza)
+    const isLiveData =
+        (url.origin === location.origin && url.pathname.startsWith('/api/')) ||
+        url.hostname === 'gbfs.urbansharing.com';
+    if (isLiveData) return;
+
     // 1. Navigációs kérések (HTML): Network-First 1.5 mp-es időtúllépéssel
     if (e.request.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname === '/') {
         e.respondWith(
@@ -179,8 +187,10 @@ self.addEventListener('fetch', (e) => {
     }
 
     // 3. Statikus erőforrások (JS, CSS, SVG, egyéb GeoJSON): Stale-While-Revalidate
+    // ignoreSearch csak a ?v=... cache-bustingos saját JS/CSS fájlokra
+    const isVersionedStatic = url.origin === location.origin && /\.(js|css)$/i.test(url.pathname);
     e.respondWith(
-        caches.match(e.request, { ignoreSearch: true }).then((cachedResponse) => {
+        caches.match(e.request, { ignoreSearch: isVersionedStatic }).then((cachedResponse) => {
             const fetchPromise = fetch(e.request)
                 .then(async (networkResponse) => {
                     if (networkResponse && networkResponse.status === 200 && (networkResponse.type === 'basic' || networkResponse.type === 'cors')) {
