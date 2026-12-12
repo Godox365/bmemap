@@ -3196,7 +3196,7 @@
           47.4713197
         ],
         "defaultZoom": 19,
-        "address": "1117 Budapest, Bogdánfy Ödön utca 10/B",
+        "address": "1117 Budapest, Bogdánfy utca 12.",
         "levels": 1,
         "height": 4
       },
@@ -4440,7 +4440,7 @@
           47.4794
         ],
         "defaultZoom": 19,
-        "address": "1111 Budapest, Bertalan Lajos utca 4-6",
+        "address": "1111 Budapest, Műegyetem rkp. 3-9.",
         "levels": 6,
         "height": 16
       },
@@ -5171,7 +5171,7 @@
           47.479877
         ],
         "defaultZoom": 19,
-        "address": "1111 Budapest, Bertalan Lajos utca 7-9",
+        "address": "1111 Budapest, Bertalan Lajos utca 1.",
         "levels": 2,
         "height": 13
       },
@@ -5254,7 +5254,7 @@
           47.4802796
         ],
         "defaultZoom": 19,
-        "address": "1111 Budapest, Bertalan Lajos utca 3",
+        "address": "1111 Budapest, Bertalan Lajos utca 7.",
         "levels": 4,
         "height": 16
       },
@@ -5444,97 +5444,6 @@
             [
               19.055528,
               47.4789457
-            ]
-          ]
-        ]
-      }
-    },
-    {
-      "type": "Feature",
-      "id": "bme_b",
-      "properties": {
-        "key": "B",
-        "code": "B",
-        "name": "B épület",
-        "hasIndoor": false,
-        "center": [
-          19.0597558,
-          47.4699382
-        ],
-        "bbox": [
-          19.0594751,
-          47.4697635,
-          19.0602087,
-          47.4701645
-        ],
-        "defaultZoom": 19,
-        "address": "1117 Budapest, Infopark sétány 3",
-        "levels": 6,
-        "height": 24
-      },
-      "geometry": {
-        "type": "Polygon",
-        "coordinates": [
-          [
-            [
-              19.0594751,
-              47.4700705
-            ],
-            [
-              19.0600706,
-              47.4701645
-            ],
-            [
-              19.0601123,
-              47.470054
-            ],
-            [
-              19.0599621,
-              47.4700288
-            ],
-            [
-              19.0600091,
-              47.4698921
-            ],
-            [
-              19.0601661,
-              47.4698792
-            ],
-            [
-              19.0602087,
-              47.4697635
-            ],
-            [
-              19.0595784,
-              47.4697918
-            ],
-            [
-              19.059577,
-              47.4697919
-            ],
-            [
-              19.0595766,
-              47.4697929
-            ],
-            [
-              19.0595216,
-              47.469928
-            ],
-            [
-              19.059553,
-              47.4699254
-            ],
-            [
-              19.0595382,
-              47.4699609
-            ],
-            [
-              19.0595124,
-              47.4699584
-            ],
-            [
-              19.0594751,
-              47.4700705
             ]
           ]
         ]
@@ -5892,59 +5801,6 @@
               [
                 19.0512815,
                 47.4814376
-              ]
-            ]
-          ]
-        ]
-      }
-    },
-    {
-      "type": "Feature",
-      "id": "bme_c",
-      "properties": {
-        "key": "C",
-        "code": "C",
-        "name": "C épület",
-        "hasIndoor": false,
-        "center": [
-          19.0605391,
-          47.4700327
-        ],
-        "bbox": [
-          19.0602173,
-          47.4697047,
-          19.061031,
-          47.4703263
-        ],
-        "defaultZoom": 19,
-        "address": "1117 Budapest, Gábor Dénes utca 4",
-        "levels": 6,
-        "height": 24
-      },
-      "geometry": {
-        "type": "MultiPolygon",
-        "coordinates": [
-          [
-            [
-              [
-                19.0602173,
-                47.4701955
-              ],
-              [
-                19.061031,
-                47.4703263
-              ],
-              [
-                19.0608391,
-                47.4697047
-              ],
-              [
-                19.0603906,
-                47.4697415
-              ],
-              [
-                19.0602173,
-                47.4701955
               ]
             ]
           ]

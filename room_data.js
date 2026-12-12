@@ -2501,8 +2501,8 @@ const BUILDING_DATABASE = {
         "opening_hours": "Mo-Fr 06:00-22:00; Sa 06:00-18:00",
         "tags": ["elevator", "wifi", "accessible"],
         "note": {
-            "hu": "A Műegyetem neoreneszánsz főépülete a Duna partján. Itt található a Rektori Hivatal, a Díszterem, az Aulák, az Építőmérnöki Kar (ÉMK) és a Gazdaság- és Társadalomtudományi Kar (GTK) dékáni hivatalai, valamint a kari Hallgatói Képviseletek.",
-            "en": "The central neo-Renaissance building of BME along the Danube riverbank. Houses the Rectorate, the Assembly Hall, the Dean's Offices of Civil Engineering and Economics, and Student Representative councils."
+            "hu": "A BME központi igazgatási és oktatási főépülete. Itt található a Rektori Hivatal, a Díszterem, az aulák, valamint az Építőmérnöki Kar (ÉMK) és az Építészmérnöki Kar (ÉPK) központi egységei.",
+            "en": "The central administrative and academic main building of BME. Houses the Rectorate, the Assembly Hall, the central halls, and the core units of the Faculty of Civil Engineering (ÉMK) and the Faculty of Architecture (ÉPK)."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/K_epulet_honlapra.jpg"
@@ -2516,8 +2516,8 @@ const BUILDING_DATABASE = {
         "opening_hours": "Mo-Fr 06:00-22:00; Sa 07:00-19:00",
         "tags": ["elevator", "wifi", "accessible"],
         "note": {
-            "hu": "A Villamosmérnöki és Informatikai Kar (VIK) déli informatikai tömbje az Infopark szomszédságában (IB és IE szárny). Számítógépes laborok, tanszéki irodák (AAI, IIT), az I büfé és a belső fedett átrium helyszíne.",
-            "en": "Southern IT complex of the Faculty of Electrical Engineering and Informatics (VIK) next to Infopark (IB and IE wings). Features computer labs, department offices, buffet, and indoor atrium."
+            "hu": "A Villamosmérnöki és Informatikai Kar (VIK) oktatási és kutatási épülete. Informatikai és villamosmérnöki tanszékek, számítógépes laboratóriumok és előadótermek működnek benne.",
+            "en": "Academic and research building of the Faculty of Electrical Engineering and Informatics (VIK). Houses IT and electrical engineering departments, computer laboratories, and lecture halls."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/I_epulet_honlapra.jpg"
@@ -2531,8 +2531,8 @@ const BUILDING_DATABASE = {
         "opening_hours": "Mo-Fr 06:00-22:00; Sa 07:00-19:00",
         "tags": ["elevator", "wifi", "accessible"],
         "note": {
-            "hu": "Modern oktatási tömb a Duna-part és az Infopark találkozásánál (QA és QB szárny). A Villamosmérnöki és Informatikai Kar (VIK), valamint a Gazdaság- és Társadalomtudományi Kar (GTK) előadói (Q-I, Q-II), tanszékei és a Q büfé található itt.",
-            "en": "Modern academic complex (Wings QA and QB). Houses major lecture halls (Q-I, Q-II) and department offices for VIK and GTK, along with the Q buffet."
+            "hu": "Modern oktatási és kutatási épület. A Villamosmérnöki és Informatikai Kar (VIK) és a Gazdaság- és Társadalomtudományi Kar (GTK) nagyelőadói, tantermei, valamint a GTK Dékáni Hivatala található itt.",
+            "en": "Modern academic and research building. Houses major lecture halls and classrooms for the Faculty of Electrical Engineering and Informatics (VIK) and the Faculty of Economic and Social Sciences (GTK), as well as the GTK Dean's Office."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/Q_epulet_honlapra.jpg"
@@ -2546,8 +2546,8 @@ const BUILDING_DATABASE = {
         "opening_hours": "Mo-Fr 06:00-21:00; Sa 07:00-14:00",
         "tags": ["accessible"],
         "note": {
-            "hu": "A Vegyészmérnöki és Biomérnöki Kar (VBK) történelmi főépülete a Szent Gellért téren. Dékáni hivatal, vegyész tantermek, nagyelőadók (CH Max, CH201) és kutatólaborok otthona.",
-            "en": "Historic main building of the Faculty of Chemical Technology and Biotechnology (VBK) at Szent Gellért tér. Houses the Dean's Office, chemistry lecture halls, and research laboratories."
+            "hu": "A Vegyészmérnöki és Biomérnöki Kar (VBK) központi oktatási és kutatási épülete. Vegyészmérnöki és biomérnöki laboratóriumok, nagyelőadók, valamint a kari dékáni hivatal otthona.",
+            "en": "Central academic and research building of the Faculty of Chemical Technology and Biotechnology (VBK). Home to chemical and bioengineering laboratories, major lecture halls, and the Faculty Dean's Office."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/CH_epulet-honlap.jpg"
@@ -2557,12 +2557,11 @@ const BUILDING_DATABASE = {
         "building": "E",
         "name": "E épület",
         "address": "1111 Budapest, Egry József utca 1.",
-        "website": "https://epitesz.bme.hu",
         "opening_hours": "Mo-Fr 06:00-22:00; Sa 07:00-18:00",
         "tags": ["elevator", "wifi"],
         "note": {
-            "hu": "Az Egry József utcai oktatási tömb. Főként az Építészmérnöki Kar (ÉPK) rajztermei, tanszéki műtermei, valamint a TTK és GTK nagyobb tantermei találhatók benne.",
-            "en": "Educational building on Egry József utca, primarily housing Architecture drafting studios, department offices, and general lecture rooms."
+            "hu": "Központi oktatási épület közös egyetemi előadótermekkel és tantermekkel. Itt működik a BME Nyelvi Intézete, valamint több kar kurzusai is helyet kapnak benne.",
+            "en": "Central academic building with shared university lecture halls and classrooms. Houses the BME Centre of Modern Languages and courses across multiple faculties."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/E_epulet_honlapra.jpg"
@@ -2572,12 +2571,12 @@ const BUILDING_DATABASE = {
         "building": "F",
         "name": "F épület (Fizika)",
         "address": "1111 Budapest, Budafoki út 6-8.",
-        "website": "https://physics.bme.hu",
+        "website": "https://physics.ttk.bme.hu/",
         "opening_hours": "Mo-Fr 06:00-21:00; Sa 07:00-14:00",
         "tags": ["wifi"],
         "note": {
-            "hu": "A Természettudományi Kar (TTK) Fizikai Intézetének épülete a Budafoki úton. Fizika laboratóriumok, a Kísérleti Fizika Tanszék és nagy előadótermek találhatók itt.",
-            "en": "Home of the BME Institute of Physics (Faculty of Natural Sciences) on Budafoki út, featuring experimental physics labs and lecture halls."
+            "hu": "A Természettudományi Kar (TTK) Fizikai Intézetének oktatási és kutatási épülete. Fizikai laboratóriumok, tanszéki irodák és előadótermek találhatók benne.",
+            "en": "Academic and research building of the Institute of Physics (Faculty of Natural Sciences, TTK). Houses physics laboratories, department offices, and lecture halls."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/F_epulet.jpg"
@@ -2587,10 +2586,11 @@ const BUILDING_DATABASE = {
         "building": "H",
         "name": "H épület (Hőerőmű)",
         "address": "1111 Budapest, Egry József utca 1.",
+        "website": "https://gpk.bme.hu/hu/",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "Az Energetikai Gépek és Rendszerek Tanszék oktató- és laborépülete az Egry József utcában, az egyetemi hőközpont szomszédságában.",
-            "en": "Department of Energy Engineering building and thermal research facilities on Egry József utca."
+            "hu": "Energetikai oktatási és laboratóriumi épület. Elsősorban a Gépészmérnöki Kar (GPK) energetikai és hőtechnikai jellegű laboratóriumai és oktatóterei működnek benne.",
+            "en": "Energy engineering teaching and laboratory building. Primarily houses energy and thermal engineering laboratories and instructional facilities of the Faculty of Mechanical Engineering (GPK)."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/H_epulet.jpg"
@@ -2600,12 +2600,12 @@ const BUILDING_DATABASE = {
         "building": "J",
         "name": "J épület (Járműgépészet)",
         "address": "1111 Budapest, Stoczek utca 4.",
-        "website": "https://kjk.bme.hu",
+        "website": "https://kozlekedes.bme.hu/",
         "opening_hours": "Mo-Fr 06:00-21:00; Sa 07:00-14:00",
         "tags": ["wifi"],
         "note": {
-            "hu": "A Közlekedésmérnöki és Járműmérnöki Kar (KJK) központi épülete a Stoczek utcában. Járműtechnikai és logisztikai laborok, tanszéki irodák és tantermek találhatók itt.",
-            "en": "Main building of the Faculty of Transportation Engineering and Vehicle Engineering (KJK) on Stoczek utca, housing vehicle labs and classrooms."
+            "hu": "A Közlekedésmérnöki és Járműmérnöki Kar (KJK) központi oktatási épülete. Járműtechnikai és közlekedési laboratóriumok, tanszéki irodák és tantermek találhatók itt.",
+            "en": "Main academic building of the Faculty of Transportation Engineering and Vehicle Engineering (KJK). Houses vehicle and transportation laboratories, department offices, and classrooms."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/J_epulet_honlapra-2.jpg"
@@ -2615,10 +2615,11 @@ const BUILDING_DATABASE = {
         "building": "MG",
         "name": "MG épület (Mezőgazdasági Géptan)",
         "address": "1111 Budapest, Bertalan Lajos utca 1.",
+        "website": "https://gpk.bme.hu/hu/",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "A Gépészmérnöki Kar gépészeti és mezőgazdasági géptani laboratóriumai a Bertalan Lajos utcai belső udvarban.",
-            "en": "Mechanical and agricultural machinery laboratories of the Faculty of Mechanical Engineering on Bertalan Lajos utca."
+            "hu": "A Gépészmérnöki Karhoz (GPK) kapcsolódó oktatási és laboratóriumi épület. Gépészeti mérőhelyek és gyakorlati oktatóterek találhatók benne.",
+            "en": "Teaching and laboratory building associated with the Faculty of Mechanical Engineering (GPK). Features mechanical testing facilities and practical instructional spaces."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/MG_epulet_honlapra.JPG"
@@ -2628,12 +2629,12 @@ const BUILDING_DATABASE = {
         "building": "R",
         "name": "R épület",
         "address": "1111 Budapest, Műegyetem rkp. 7-9.",
-        "website": "https://hszi.bme.hu",
+        "website": "https://etk.bme.hu/",
         "opening_hours": "Mo-Fr 06:00-20:00",
         "tags": ["elevator", "wifi", "accessible"],
         "note": {
-            "hu": "A Műegyetem rakparti igazgatási és hallgatói szolgáltató központja. Itt működik a Hallgatói Szolgáltatási Igazgatóság (HSZI / KTH központi ügyfélszolgálat) és a Kancellária.",
-            "en": "Administrative and student service center on Műegyetem rakpart. Houses the Central Academic Office (KTH / HSZI) and Chancellor's offices."
+            "hu": "Hallgatói szolgáltató és oktatási épület. Itt működik a Központi Tanulmányi Hivatal (KTH / ETK) ügyfélszolgálata és az Értékesítési és Szolgáltatási Igazgatóság (ÉSZI).",
+            "en": "Student services and academic building. Houses the Central Academic Office (KTH / ETK) customer service desk and the Sales and Services Directorate (ÉSZI)."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/R_epulet_honlapra.jpg"
@@ -2646,8 +2647,8 @@ const BUILDING_DATABASE = {
         "opening_hours": "Mo-Fr 06:00-21:00; Sa 07:00-14:00",
         "tags": ["wifi"],
         "note": {
-            "hu": "A Stoczek József utcai oktatási és tanszéki épület. Tanszéki irodák, tantermek és kutatólaborok találhatók a tömbben.",
-            "en": "Academic building on Stoczek utca, housing department offices, seminar rooms, and research facilities."
+            "hu": "Oktatási és tanszéki épület. Több kar tantermei, tanszéki irodái és kutatólaboratóriumai kapnak helyet benne.",
+            "en": "Academic and departmental building. Houses classrooms, department offices, and research laboratories across multiple faculties."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/ST_epulet_honlapra.jpg"
@@ -2659,8 +2660,8 @@ const BUILDING_DATABASE = {
         "address": "1111 Budapest, Egry József utca 1.",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "Gépészmérnöki oktató műhelyek, méréstechnikai laborok és technológiai oktatóterek a Bertalan Lajos és Egry József utca közötti tömbben.",
-            "en": "Mechanical engineering workshops, measurement laboratories, and training halls."
+            "hu": "Oktatási és irodai épület, elsősorban a Természettudományi Kar (TTK) tantermeivel és tanszéki egységeivel. Az épületben egyetemi egészségügyi rendelők is működnek.",
+            "en": "Academic and office building, primarily housing classrooms and departmental units of the Faculty of Natural Sciences (TTK). Also hosts university medical clinics."
         },
         "images": [
             "https://www.ttdh.bme.hu/kari/T_epulet_epulet.jpg"
@@ -2670,12 +2671,12 @@ const BUILDING_DATABASE = {
         "building": "KT",
         "name": "BME OMIKK Könyvtár",
         "address": "1111 Budapest, Budafoki út 4-6.",
-        "website": "https://omikk.bme.hu",
+        "website": "https://www.omikk.bme.hu",
         "opening_hours": "Mo-Fr 08:00-20:00",
         "tags": ["elevator", "wifi", "accessible"],
         "note": {
-            "hu": "A Műegyetem Központi Könyvtára és Információs Központja (OMIKK). Hatalmas olvasótermek (Nagyolvasó, Műszaki és Természettudományi Olvasó), könyvkölcsönzés, csendes tanulóboxok és kutatóterek.",
-            "en": "Central Library and Information Center of BME (OMIKK). Features grand reading rooms, book lending, silent study spaces, and research archives."
+            "hu": "A BME Országos Műszaki Információs Központ és Könyvtár (OMIKK) központi épülete. Olvasótermekkel, könyvkölcsönzéssel és egyéni tanulóterekkel szolgálja a hallgatókat és kutatókat.",
+            "en": "Central building of the BME National Technical Information Centre and Library (OMIKK). Offers reading rooms, book lending, and quiet study spaces for students and researchers."
         },
         "images": []
     },
@@ -2686,8 +2687,8 @@ const BUILDING_DATABASE = {
         "opening_hours": "Mo-Fr 07:00-19:00",
         "tags": ["wifi"],
         "note": {
-            "hu": "A Rektori Hivatal gazdasági, műszaki és kancelláriai igazgatási egységeinek épülete.",
-            "en": "Administrative building housing economic, technical, and operational departments of the Rectorate."
+            "hu": "Egyetemi igazgatási épület. A Kancellária gazdasági, műszaki és humánerőforrás-igazgatási egységei működnek benne.",
+            "en": "University administrative building. Houses economic, technical, and human resources directorates of the Chancellery."
         },
         "images": []
     },
@@ -2695,11 +2696,12 @@ const BUILDING_DATABASE = {
         "building": "V1",
         "name": "V1 épület (Villamosságtan)",
         "address": "1111 Budapest, Egry József utca 18.",
+        "website": "https://vik.bme.hu",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "tags": ["wifi"],
         "note": {
-            "hu": "A Villamos energetika, villamos gépek és nagyfeszültségű technika tanszéki és laborépülete az Egry József utcában.",
-            "en": "Department of Electric Power Engineering and high-voltage laboratories on Egry József utca."
+            "hu": "A Villamosmérnöki és Informatikai Kar (VIK) villamosenergetikai és elektronikai technológiai épülete. Tanszéki irodák és nagyfeszültségű, illetve technológiai laboratóriumok találhatók itt.",
+            "en": "Electric power engineering and electronics technology building of the Faculty of Electrical Engineering and Informatics (VIK). Houses department offices along with high-voltage and technology laboratories."
         },
         "images": []
     },
@@ -2707,23 +2709,25 @@ const BUILDING_DATABASE = {
         "building": "ÉL",
         "name": "ÉL épület (Építőipari labor)",
         "address": "1111 Budapest, Bertalan Lajos utca 4-6.",
+        "website": "https://bmesport.hu/welcome",
         "opening_hours": "Mo-Fr 06:00-22:00; Sa 08:00-20:00; Su 08:00-20:00",
         "tags": ["accessible", "sport"],
         "note": {
-            "hu": "Az Építőmérnöki Kar szerkezetvizsgáló nagylaboratóriuma a K épület mögött. Az épületben működik a BME Sportközpont is (fitness terem, fallabda, küzdősportok, sportcsarnok).",
-            "en": "Civil Engineering structural testing laboratory behind the K building. Also houses the BME Sports Center (fitness gym, squash courts, martial arts, sports hall)."
+            "hu": "Itt működik a BME Sportközpont (fitneszterem, fallabda, mászófal, küzdősport- és sportcsarnok), valamint az Építőmérnöki Kar (ÉMK) szerkezetvizsgáló laboratóriuma.",
+            "en": "Home to the BME Sports Center (fitness gym, squash courts, climbing wall, martial arts and sports hall) as well as the structural testing laboratory of the Faculty of Civil Engineering (ÉMK)."
         },
         "images": []
     },
     "D": {
         "building": "D",
         "name": "D épület (Gépészet)",
-        "address": "1111 Budapest, Bertalan Lajos utca 4-6.",
+        "address": "1111 Budapest, Műegyetem rkp. 3-9.",
+        "website": "https://gpk.bme.hu/hu/",
         "opening_hours": "Mo-Fr 06:00-21:00; Sa 07:00-14:00",
         "tags": ["wifi"],
         "note": {
-            "hu": "A Gépészmérnöki Kar tanszéki és oktatási épülete a Bertalan Lajos utcában (Polimertechnika, Épületgépészet).",
-            "en": "Mechanical Engineering academic building on Bertalan Lajos utca (Polymer Engineering, Building Services)."
+            "hu": "A Gépészmérnöki Kar (GPK) oktatási és tanszéki épülete. Több gépészeti tanszék – köztük az Épületgépészeti és Gépészeti Eljárástechnika Tanszék – irodái és laboratóriumai találhatók itt.",
+            "en": "Academic and departmental building of the Faculty of Mechanical Engineering (GPK). Houses offices and laboratories of several mechanical engineering departments, including Building Services and Process Engineering."
         },
         "images": []
     },
@@ -2731,10 +2735,11 @@ const BUILDING_DATABASE = {
         "building": "G",
         "name": "G épület",
         "address": "1111 Budapest, Stoczek utca 4.",
+        "website": "https://gpk.bme.hu/hu/",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "Gépgyártástechnológiai műhelyek, hegesztő és megmunkáló laborok a Stoczek utca mentén.",
-            "en": "Manufacturing science workshops, welding and machining laboratories on Stoczek utca."
+            "hu": "A Gépészmérnöki Kar (GPK) oktatási, műhely- és laboratóriumi épülete. Gépgyártási és technológiai gyakorlati terek működnek benne.",
+            "en": "Teaching, workshop, and laboratory building of the Faculty of Mechanical Engineering (GPK). Features manufacturing and technology practical training spaces."
         },
         "images": []
     },
@@ -2742,10 +2747,11 @@ const BUILDING_DATABASE = {
         "building": "Z",
         "name": "Z épület",
         "address": "1111 Budapest, Bertalan Lajos utca 2.",
+        "website": "https://gpk.bme.hu/hu/",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "Gépészmérnöki oktató és laboratóriumi épület a Bertalan Lajos utca és Budafoki út sarkán.",
-            "en": "Mechanical Engineering teaching and laboratory facility at the corner of Bertalan Lajos utca and Budafoki út."
+            "hu": "Egyetemi oktatási, kutatási és tanszéki épület. Elsősorban gépészmérnöki és kapcsolódó műszaki képzések tantermei, valamint egyetemi kutató- és fejlesztőegységek (pl. FIEK) működnek benne.",
+            "en": "University teaching, research, and departmental building. Primarily houses classrooms for mechanical and related engineering programs, alongside university research and innovation units (such as FIEK)."
         },
         "images": []
     },
@@ -2753,10 +2759,11 @@ const BUILDING_DATABASE = {
         "building": "AE",
         "name": "AE épület",
         "address": "1111 Budapest, Bertalan Lajos utca 4-6.",
+        "website": "https://gpk.bme.hu/hu/",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "Az Áramlástan Tanszék épülete az egyetemi szélcsatorna laboratóriummal a Bertalan Lajos utcában.",
-            "en": "Department of Fluid Mechanics featuring the university wind tunnel facility on Bertalan Lajos utca."
+            "hu": "A Gépészmérnöki Kar (GPK) Áramlástan Tanszékének épülete. Áramlástechnikai kutatólaboratóriumok és az egyetemi szélcsatorna otthona.",
+            "en": "Building of the Department of Fluid Mechanics (Faculty of Mechanical Engineering, GPK). Home to fluid dynamics research laboratories and the university wind tunnel."
         },
         "images": []
     },
@@ -2764,32 +2771,34 @@ const BUILDING_DATABASE = {
         "building": "MM",
         "name": "MM épület (Műszaki Mechanika)",
         "address": "1111 Budapest, Bertalan Lajos utca 1.",
+        "website": "https://gpk.bme.hu/hu/",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "A Műszaki Mechanikai Tanszék oktatási és kutatási épülete a Bertalan Lajos utcai campusrészen.",
-            "en": "Department of Applied Mechanics building on Bertalan Lajos utca."
+            "hu": "A Gépészmérnöki Kar (GPK) Műszaki Mechanikai Tanszékének oktatási és kutatási épülete. Tanszéki irodák, laboratóriumok és szakkönyvtár található benne.",
+            "en": "Academic and research building of the Department of Applied Mechanics (Faculty of Mechanical Engineering, GPK). Houses department offices, laboratories, and a specialized library."
         },
         "images": []
     },
     "L": {
         "building": "L",
         "name": "L épület (Labor)",
-        "address": "1111 Budapest, Bertalan Lajos utca 7-9.",
+        "address": "1111 Budapest, Bertalan Lajos utca 1.",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "Központi műszaki oktatólaboratóriumok és műhelyek a belső egyetemi udvarban.",
-            "en": "Central technical teaching laboratories and workshops in the inner campus courtyard."
+            "hu": "Műszaki oktatási és laboratóriumi épület. Gépészeti és műszaki gyakorlati oktatóterek és laborok működnek benne.",
+            "en": "Technical teaching and laboratory building. Houses mechanical and engineering practical training spaces and laboratories."
         },
         "images": []
     },
     "MT": {
         "building": "MT",
         "name": "MT épület",
-        "address": "1111 Budapest, Bertalan Lajos utca 3.",
+        "address": "1111 Budapest, Bertalan Lajos utca 7.",
+        "website": "https://gpk.bme.hu/hu/",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "Anyagtudományi és technológiai oktatóterek és tanszéki laborok.",
-            "en": "Materials science and technology educational halls and departmental laboratories."
+            "hu": "A Gépészmérnöki Kar (GPK) anyagtudományi és polimertechnikai épülete. A Polimertechnika Tanszék előadója és anyagvizsgálati laboratóriumai találhatók itt.",
+            "en": "Materials science and polymer engineering building of the Faculty of Mechanical Engineering (GPK). Houses the lecture hall and materials testing laboratories of the Department of Polymer Engineering."
         },
         "images": []
     },
@@ -2797,11 +2806,11 @@ const BUILDING_DATABASE = {
         "building": "TR",
         "name": "TR épület (Oktatóreaktor)",
         "address": "1111 Budapest, Műegyetem rkp. 7-9.",
-        "website": "https://reak.bme.hu",
+        "website": "https://www.reak.bme.hu/",
         "opening_hours": "Mo-Fr 08:00-16:00",
         "note": {
-            "hu": "A Nukleáris Technikai Intézet oktatóreaktora a Műegyetem rakparti belső parkjában.",
-            "en": "Educational Training Reactor of the Institute of Nuclear Techniques on Műegyetem rakpart."
+            "hu": "A Természettudományi Kar (TTK) Nukleáris Technikai Intézetének oktatóreaktora. A létesítménybe való belépés szigorú biztonsági rendhez és előzetes bejelentkezéshez kötött.",
+            "en": "Training Reactor of the Institute of Nuclear Techniques (Faculty of Natural Sciences, TTK). Entry is strictly regulated and requires prior registration."
         },
         "images": []
     },
@@ -2813,8 +2822,8 @@ const BUILDING_DATABASE = {
         "opening_hours": "24/7",
         "tags": ["wifi"],
         "note": {
-            "hu": "A Vegyészmérnöki és Biomérnöki Kar hallgatói kollégiuma a Stoczek utcában, kollégiumi klubbal és rendezvényteremmel.",
-            "en": "Student dormitory of the Faculty of Chemical Technology and Biotechnology on Stoczek utca."
+            "hu": "A Vegyészmérnöki és Biomérnöki Kar (VBK) hallgatói kollégiuma. Lakószobák mellett közösségi terek és kollégiumi klub működik az épületben.",
+            "en": "Student dormitory of the Faculty of Chemical Technology and Biotechnology (VBK). Features student residences, community spaces, and a dormitory club."
         },
         "images": []
     },
@@ -2826,8 +2835,8 @@ const BUILDING_DATABASE = {
         "opening_hours": "24/7",
         "tags": ["elevator", "wifi"],
         "note": {
-            "hu": "A Villamosmérnöki és Informatikai Kar 20 emeletes hallgatói kollégiuma az Irinyi József utcában. Itt működik a Simonyi Károly Szakkollégium és a Schönherz Stúdió.",
-            "en": "20-story student dormitory of the Faculty of Electrical Engineering and Informatics on Irinyi József utca."
+            "hu": "A Villamosmérnöki és Informatikai Kar (VIK) hallgatói kollégiuma. Az épületben működik a Simonyi Károly Szakkollégium és több hallgatói szakmai kör.",
+            "en": "Student dormitory of the Faculty of Electrical Engineering and Informatics (VIK). Home to the Simonyi Károly College for Advanced Studies and numerous student clubs."
         },
         "images": []
     },
@@ -2839,8 +2848,8 @@ const BUILDING_DATABASE = {
         "opening_hours": "24/7",
         "tags": ["wifi"],
         "note": {
-            "hu": "Az Építészmérnöki Kar hallgatói kollégiuma a Bercsényi utcában, a Bercsényi Építész Műhely és kiállítótér otthona.",
-            "en": "Architecture student dormitory on Bercsényi utca, home to the Bercsényi Architecture Workshop and gallery."
+            "hu": "Az Építészmérnöki Kar (ÉPK) hallgatói kollégiuma. Közösségi és alkotóterek, valamint kiállítótér is található az épületben.",
+            "en": "Student dormitory of the Faculty of Architecture (ÉPK). Includes community workspaces, creative studios, and an exhibition gallery."
         },
         "images": []
     },
@@ -2848,32 +2857,11 @@ const BUILDING_DATABASE = {
         "building": "BGK",
         "name": "Baross Gábor Kollégium",
         "address": "1111 Budapest, Bartók Béla út 17.",
+        "website": "https://kozlekedes.bme.hu/",
         "opening_hours": "24/7",
         "note": {
-            "hu": "A Közlekedésmérnöki és Járműmérnöki Kar hallgatói kollégiuma a Bartók Béla út közelében.",
-            "en": "Student dormitory of the Faculty of Transportation Engineering and Vehicle Engineering."
-        },
-        "images": []
-    },
-    "B": {
-        "building": "B",
-        "name": "B épület (Infopark)",
-        "address": "1117 Budapest, Infopark sétány 3.",
-        "opening_hours": "Mo-Fr 07:00-20:00",
-        "note": {
-            "hu": "A BME külső oktatási és kutatási bázisa az Infoparkban.",
-            "en": "External education and research facility of BME in Infopark."
-        },
-        "images": []
-    },
-    "C": {
-        "building": "C",
-        "name": "C épület (Infopark)",
-        "address": "1117 Budapest, Gábor Dénes utca 4.",
-        "opening_hours": "Mo-Fr 07:00-20:00",
-        "note": {
-            "hu": "A BME külső kutató és innovációs telephelye az Infopark C épületében.",
-            "en": "External research and innovation facility of BME in Infopark Building C."
+            "hu": "A Közlekedésmérnöki és Járműmérnöki Kar (KJK) hallgatói kollégiuma.",
+            "en": "Student dormitory of the Faculty of Transportation Engineering and Vehicle Engineering (KJK)."
         },
         "images": []
     },
@@ -2885,8 +2873,8 @@ const BUILDING_DATABASE = {
         "opening_hours": "24/7",
         "tags": ["wifi"],
         "note": {
-            "hu": "Az Építőmérnöki Kar és a Közlekedésmérnöki Kar hallgatói kollégiuma a Kruspér utcában.",
-            "en": "Student dormitory of the Faculty of Civil Engineering and Faculty of Transportation Engineering on Kruspér utca."
+            "hu": "Az Építőmérnöki Kar (ÉMK) hallgatói kollégiuma.",
+            "en": "Student dormitory of the Faculty of Civil Engineering (ÉMK)."
         },
         "images": []
     },
@@ -2898,8 +2886,8 @@ const BUILDING_DATABASE = {
         "opening_hours": "24/7",
         "tags": ["wifi"],
         "note": {
-            "hu": "A Gépészmérnöki Kar hallgatói kollégiuma a Petőfi híd budai hídfőjénél, az Irinyi József utcában.",
-            "en": "Student dormitory of the Faculty of Mechanical Engineering on Irinyi József utca."
+            "hu": "A Gépészmérnöki Kar (GPK) hallgatói kollégiuma.",
+            "en": "Student dormitory of the Faculty of Mechanical Engineering (GPK)."
         },
         "images": []
     },
@@ -2907,10 +2895,11 @@ const BUILDING_DATABASE = {
         "building": "DCS",
         "name": "Dcs épület (D csarnok)",
         "address": "1111 Budapest, Bertalan Lajos utca 4-6.",
+        "website": "https://gpk.bme.hu/hu/",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "A Gépészmérnöki Kar gépészeti csarnoka és szerelőműhelyei a belső campusudvarban.",
-            "en": "Mechanical Engineering machinery hall and workshops in the inner campus yard."
+            "hu": "Egyetemi laboratóriumi és műhelycsarnok. Több kar – köztük a GPK és a VBK – műszaki, folyamatmérnöki és akusztikai laboratóriumai működnek benne.",
+            "en": "University laboratory and workshop hall. Houses technical, process engineering, and acoustics laboratories for multiple faculties, including GPK and VBK."
         },
         "images": []
     },
@@ -2920,8 +2909,8 @@ const BUILDING_DATABASE = {
         "address": "1111 Budapest, Bertalan Lajos utca 5.",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "Hőtechnikai és energetikai mérések laborépülete a Bertalan Lajos utcában.",
-            "en": "Thermal technology and energy engineering laboratory on Bertalan Lajos utca."
+            "hu": "Hőtechnikai és energetikai laborépület, valamint az egyetemi hőközpont létesítménye.",
+            "en": "Thermal technology and energy engineering laboratory building, as well as the university heating center facility."
         },
         "images": []
     },
@@ -2929,23 +2918,24 @@ const BUILDING_DATABASE = {
         "building": "FA",
         "name": "Fa épület (Atomfizika)",
         "address": "1111 Budapest, Budafoki út 6-8.",
+        "website": "https://physics.ttk.bme.hu/",
         "opening_hours": "Mo-Fr 07:00-20:00",
         "note": {
-            "hu": "Az Atomfizika Tanszék és nukleáris oktató-kutató laborok épülete az F épület belső udvarában.",
-            "en": "Department of Atomic Physics and experimental laboratories in the F building inner courtyard."
+            "hu": "A Természettudományi Kar (TTK) Fizikai Intézetéhez tartozó épület, az Atomfizika Tanszék laboratóriumaival és oktatótereivel.",
+            "en": "Building of the Institute of Physics (Faculty of Natural Sciences, TTK), housing the laboratories and instructional spaces of the Department of Atomic Physics."
         },
         "images": []
     },
     "SPORT": {
         "building": "SPORT",
         "name": "BME Sporttelep",
-        "address": "1117 Budapest, Bogdánfy Ödön utca 10/B",
-        "website": "https://bmecivil.hu",
+        "address": "1117 Budapest, Bogdánfy utca 12.",
+        "website": "https://sporttelep.bmesport.hu/welcome",
         "opening_hours": "Mo-Su 06:00-22:00",
         "tags": ["sport"],
         "note": {
-            "hu": "A BME Bogdánfy utcai egyetemi sporttelepe és sportpályái (atlétika, labdarúgás, tenisz).",
-            "en": "BME University Sports Grounds on Bogdánfy utca (track and field, football pitches, tennis courts)."
+            "hu": "A BME szabadtéri egyetemi sporttelepe. Atlétikai futópálya, műfüves labdarúgópályák, salakos teniszpályák és strandröplabda-pályák várják a sportolókat.",
+            "en": "Outdoor university sports grounds of BME. Features an athletics track, artificial turf football pitches, clay tennis courts, and beach volleyball courts."
         },
         "images": []
     }

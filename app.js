@@ -7864,11 +7864,66 @@ function openSheet(feature, skipFly = false, options = {}) {
     
     const lvlPrefix = typeof t === 'function' ? (t('sheet.level_prefix') || 'Szint') : 'Szint';
 
+    const sheetSubEl = document.getElementById('sheet-sub');
+    if (sheetSubEl) {
+        delete sheetSubEl.dataset.copyableAddress;
+        sheetSubEl.style.cursor = '';
+        if (!sheetSubEl._addressCopyBound) {
+            sheetSubEl._addressCopyBound = true;
+            let pressTimer = null;
+            const clearPress = () => {
+                if (pressTimer) {
+                    clearTimeout(pressTimer);
+                    pressTimer = null;
+                }
+            };
+            const copyBuildingAddress = () => {
+                const addr = sheetSubEl.dataset.copyableAddress;
+                if (!addr) return;
+                const toastMsg = typeof t === 'function' ? (t('toasts.address_copied') || 'Cím másolva!') : 'Cím másolva!';
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(addr).then(() => {
+                        if (typeof showToast === 'function') showToast(toastMsg);
+                    }).catch(() => {});
+                } else {
+                    const ta = document.createElement('textarea');
+                    ta.value = addr;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    try { document.execCommand('copy'); } catch (e) {}
+                    document.body.removeChild(ta);
+                    if (typeof showToast === 'function') showToast(toastMsg);
+                }
+            };
+            sheetSubEl.addEventListener('pointerdown', (ev) => {
+                if (!sheetSubEl.dataset.copyableAddress) return;
+                if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+                clearPress();
+                pressTimer = setTimeout(() => {
+                    pressTimer = null;
+                    copyBuildingAddress();
+                }, 450);
+            });
+            sheetSubEl.addEventListener('pointerup', clearPress);
+            sheetSubEl.addEventListener('pointercancel', clearPress);
+            sheetSubEl.addEventListener('pointerleave', clearPress);
+            sheetSubEl.addEventListener('contextmenu', (ev) => {
+                if (sheetSubEl.dataset.copyableAddress) ev.preventDefault();
+            });
+        }
+    }
+
     if (isCustomPin) {
         document.getElementById('sheet-sub').innerText = typeof formatCustomPinSubtitle === 'function' ? formatCustomPinSubtitle(feature) : (p._subTitle || '');
     } else if (isBuildingFeat) {
         const bAddress = (roomData && roomData.address) || p.address;
         document.getElementById('sheet-sub').innerText = bAddress || (typeof t === 'function' ? t('types.building', 'BME Épület') : 'BME Épület');
+        if (sheetSubEl && bAddress) {
+            sheetSubEl.dataset.copyableAddress = bAddress;
+            sheetSubEl.style.cursor = 'pointer';
+        }
     } else if (toiletInfo) {
         // Mosdók esetén: ha van szobaszám, elválasztó ponttal írjuk ki utána (pl. "Szint: 0 • BF21"), nincs felesleges utótag
         const refPart = toiletInfo.ref ? ` • ${toiletInfo.ref}` : '';

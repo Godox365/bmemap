@@ -131,6 +131,7 @@
     "link_copied": "Link copied!",
     "embed_copied": "Iframe embed code copied!",
     "coords_copied": "Coordinates copied!",
+    "address_copied": "Address copied!",
     "pin_too_far_for_nav": "Selected point is too far from corridors for routing.",
     "installed": "BMEmap successfully installed!"
   },

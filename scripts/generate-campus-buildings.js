@@ -23,7 +23,7 @@ const KNOWN_OSM_WAYS = {
     32800582: { code: 'DCS', name: 'Dcs épület (D csarnok)', address: '1111 Budapest, Bertalan Lajos utca 4-6.', levels: 2, height: 10 },
     198237195: { code: 'HÖ', name: 'Hö épület (Hőtechnika)', address: '1111 Budapest, Bertalan Lajos utca 5.', levels: 3, height: 13 },
     184335689: { code: 'FA', name: 'Fa épület (Atomfizika)', address: '1111 Budapest, Budafoki út 6-8.', levels: 1, height: 6 },
-    32800575: { code: 'SPORT', name: 'BME Sporttelep', address: '1117 Budapest, Bogdánfy Ödön utca 10/B', levels: 1, height: 4 },
+    32800575: { code: 'SPORT', name: 'BME Sporttelep', address: '1117 Budapest, Bogdánfy utca 12.', levels: 1, height: 4 },
     776062316: { code: 'SCH', name: 'Schönherz Kollégium', address: '1117 Budapest, Irinyi József utca 42', levels: 20, height: 67 }
 };
 
@@ -153,10 +153,13 @@ function detectBuildingCode(name, ref, altName) {
         }
     }
 
-    // Általános "X épület" minta
+    // Általános "X épület" minta (nem BME-s Infopark irodaházak kizárása: B, C)
+    const EXCLUDED_GENERIC_CODES = new Set(['B', 'C']);
     const m = raw.match(/^([A-Z0-9]{1,3})\s+épület/i);
     if (m) {
-        return { code: m[1].toUpperCase(), name: `${m[1].toUpperCase()} épület` };
+        const code = m[1].toUpperCase();
+        if (EXCLUDED_GENERIC_CODES.has(code)) return null;
+        return { code, name: `${code} épület` };
     }
 
     return null;

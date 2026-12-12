@@ -131,6 +131,7 @@
     "link_copied": "Link másolva!",
     "embed_copied": "Iframe beágyazási kód másolva!",
     "coords_copied": "Koordináták másolva!",
+    "address_copied": "Cím másolva!",
     "pin_too_far_for_nav": "A kijelölt pont túl messze van a folyosóktól az útvonaltervezéshez.",
     "installed": "BMEmap sikeresen telepítve!"
   },
