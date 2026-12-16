@@ -1,0 +1,28 @@
+name: Kampusz Utak és POI-k Frissítése
+
+on:
+  workflow_dispatch: # Csak manuális "Run workflow" gombbal indítható
+
+permissions:
+  contents: write
+
+jobs:
+  update-campus:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kód letöltése
+        uses: actions/checkout@v4
+
+      - name: Node.js beállítása
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Kampusz utak és POI-k letöltése
+        run: node update-maps.js --campus-only
+
+      - name: Frissített kampusz adatok mentése a GitHubra
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "[Manual] Kampusz utak és POI-k frissítése"
+          file_pattern: "data/campus_paths.json data/campus_pois.json data/search_index.json"

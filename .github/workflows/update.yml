@@ -24,11 +24,11 @@ jobs:
       - name: OSM to GeoJSON telepítése
         run: npm install osmtogeojson
 
-      - name: Térképek letöltése és konvertálása
+      - name: Épülettérképek letöltése és konvertálása
         run: node update-maps.js
 
       - name: Új térképek mentése a GitHubra
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "[Auto] Térképek heti frissítése"
-          file_pattern: "data/*.json"
+          commit_message: "[Auto] Épülettérképek heti frissítése"
+          file_pattern: "data/*_epulet.json data/search_index.json"
