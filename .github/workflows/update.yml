@@ -12,6 +12,7 @@ permissions:
 jobs:
   update-maps:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Kód letöltése
         uses: actions/checkout@v4

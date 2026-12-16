@@ -71,36 +71,85 @@ function buildBatchQuery() {
         out skel qt;`;
 }
 
-// Fallback logika: Ha az egyik szerver nem működik, megy a következőre
-async function fetchWithFallback(query, timeoutMs = 120000) {
-    for (let i = 0; i < OVERPASS_SERVERS.length; i++) {
-        const server = OVERPASS_SERVERS[i];
-        console.log(`\n📡 Próbálkozás a(z) ${server} szerverrel...`);
-        const startTime = Date.now();
-        
-        try {
-            const response = await fetch(server, {
-                method: "POST",
-                body: query,
-                headers: {
-                    'User-Agent': 'BMEmap-Updater/1.0'
-                },
-                signal: AbortSignal.timeout(timeoutMs)
-            });
+// Kinyeri a valódi hibaüzenetet az Overpass HTML/XML vagy szöveges válaszából
+function extractOverpassError(rawText) {
+    if (!rawText) return 'Üres válasz';
+    const plain = String(rawText)
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const errMatch = plain.match(/Error\s*:\s*[^]+/i);
+    if (errMatch) return errMatch[0].substring(0, 180);
+    const titleMatch = String(rawText).match(/<title>([^<]+)<\/title>/i);
+    if (titleMatch && !/OSM3S Response/i.test(titleMatch[1])) {
+        return titleMatch[1].trim().substring(0, 180);
+    }
+    return plain.substring(0, 180) || 'Ismeretlen hiba';
+}
 
-            if (!response.ok) {
-                const errorText = await response.text();
-                console.log(`❌ Hiba a szerveren (HTTP ${response.status}): ${errorText.substring(0, 100).replace(/\n/g, " ")}... Ugrás a következőre...`);
-                continue; 
+// Fallback + korlátozott újrapróbálás: max 2 kör, rövid várakozással és kemény időkorláttal
+async function fetchWithFallback(query, timeoutMs = 120000, options = {}) {
+    const maxRounds = options.maxRounds || 2;
+    const retryDelayMs = options.retryDelayMs || 15000;
+    const maxTotalMs = options.maxTotalMs || 150000;
+    const overallStart = Date.now();
+
+    for (let round = 1; round <= maxRounds; round++) {
+        if (round > 1) {
+            const elapsedTotal = Date.now() - overallStart;
+            if (elapsedTotal + retryDelayMs + 5000 >= maxTotalMs) {
+                console.log(`⏱️ Időkeret (${(maxTotalMs / 1000).toFixed(0)}s) lejárt, nincs további újrapróbálás.`);
+                break;
+            }
+            console.log(`\n⏳ ${retryDelayMs / 1000}s várakozás a(z) ${round}. kör előtt...`);
+            await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+        }
+
+        for (let i = 0; i < OVERPASS_SERVERS.length; i++) {
+            const remainingMs = maxTotalMs - (Date.now() - overallStart);
+            if (remainingMs < 5000) {
+                console.log(`⏱️ Összesített időkeret (${(maxTotalMs / 1000).toFixed(0)}s) lejárt.`);
+                break;
             }
 
-            const data = await response.json();
-            const elapsed = ((Date.now() - startTime) / 1000).toFixed(2);
-            console.log(`✅ Sikeres letöltés innen: ${server} (${elapsed} másodperc alatt)`);
-            return data; 
-        } catch (error) {
-            const elapsed = ((Date.now() - startTime) / 1000).toFixed(2);
-            console.log(`⚠️ Hálózati hiba vagy időtúllépés (${elapsed}s után): ${error.message}`);
+            const server = OVERPASS_SERVERS[i];
+            const reqTimeout = Math.min(timeoutMs, remainingMs);
+            console.log(`\n📡 [${round}/${maxRounds}] Próbálkozás a(z) ${server} szerverrel...`);
+            const startTime = Date.now();
+
+            try {
+                const response = await fetch(server, {
+                    method: "POST",
+                    body: query,
+                    headers: {
+                        'User-Agent': 'BMEmap-Updater/1.0'
+                    },
+                    signal: AbortSignal.timeout(reqTimeout)
+                });
+
+                const rawText = await response.text();
+                if (!response.ok) {
+                    console.log(`❌ Hiba a szerveren (HTTP ${response.status}): ${extractOverpassError(rawText)}`);
+                    continue;
+                }
+
+                let data;
+                try {
+                    data = JSON.parse(rawText);
+                } catch {
+                    console.log(`❌ Érvénytelen JSON válasz (HTTP ${response.status}): ${extractOverpassError(rawText)}`);
+                    continue;
+                }
+
+                const elapsed = ((Date.now() - startTime) / 1000).toFixed(2);
+                console.log(`✅ Sikeres letöltés innen: ${server} (${elapsed} másodperc alatt)`);
+                return data;
+            } catch (error) {
+                const elapsed = ((Date.now() - startTime) / 1000).toFixed(2);
+                console.log(`⚠️ Hálózati hiba vagy időtúllépés (${elapsed}s után): ${error.message}`);
+            }
         }
     }
     throw new Error("🚨 AZ ÖSSZES OVERPASS SZERVER HALOTT!");
