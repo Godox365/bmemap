@@ -9,6 +9,8 @@ const LOCAL_MAPS = {
     'E': { file: 'e_epulet.json', code: 'E', name: 'E épület', hasIndoor: true, defaultZoom: 20, defaultLevel: '0', levels: 6, height: 23 },
     'R': { file: 'r_epulet.json', code: 'R', name: 'R épület', hasIndoor: true, defaultZoom: 19, defaultLevel: '0', levels: 5, height: 20 },
     'KT': { file: 'kt_epulet.json', code: 'KT', name: 'BME OMIKK Könyvtár', hasIndoor: true, defaultZoom: 20, defaultLevel: '0', levels: 3, height: 16 },
+    'CH': { file: 'ch_epulet.json', code: 'CH', name: 'CH épület (Kémia)', hasIndoor: true, wip: true, defaultZoom: 19, defaultLevel: '0', levels: 4, height: 19 },
+    'F': { file: 'f_epulet.json', code: 'F', name: 'F épület (Fizika)', hasIndoor: true, wip: true, defaultZoom: 19, defaultLevel: '0', levels: 4, height: 18 },
     'A': { file: 'a_epulet.json', code: 'A', name: 'A épület (Adminisztráció)', hasIndoor: false, defaultZoom: 19, defaultLevel: '0', matchName: 'A épület', levels: 3, height: 14 },
     'V1': { file: 'a_epulet.json', code: 'V1', name: 'V1 épület (Villamosságtan)', hasIndoor: false, defaultZoom: 19, defaultLevel: '0', matchName: 'V1 épület', levels: 3, height: 13 },
     'ÉL': { file: 'j_epulet.json', code: 'ÉL', name: 'ÉL épület (Építőipari labor)', hasIndoor: false, defaultZoom: 19, defaultLevel: '0', matchName: 'ÉL épület', levels: 2, height: 10 }
@@ -203,6 +205,7 @@ async function buildCampusGeoJson() {
                         code: cfg.code,
                         name: cfg.name,
                         hasIndoor: cfg.hasIndoor,
+                        wip: Boolean(cfg.wip),
                         center: center,
                         bbox: bbox,
                         defaultZoom: cfg.defaultZoom || 19,

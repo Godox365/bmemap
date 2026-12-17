@@ -8,7 +8,9 @@ const BUILDINGS = {
     "q": [47.473410, 19.059555],
     "e": [47.477857, 19.057739],
     "r": [47.4789527, 19.0591848],
-    "kt": [47.480874, 19.054276]
+    "kt": [47.480874, 19.054276],
+    "ch": [47.4830582, 19.0539891],
+    "f": [47.4802484, 19.0539938]
 };
 
 // A BME kampusz és közvetlen környezete (mind a 36 épület + járdák/átkelők),
@@ -222,7 +224,12 @@ function classifyFeatures(geoJson) {
                 }
             }
         }
-        buildingPolys[key] = bestMatch;
+        if (minD < 0.0005) {
+            buildingPolys[key] = bestMatch;
+        } else {
+            console.warn(`⚠️ Nem található épületpoligon 50m-en belül: ${key} (minD=${minD.toFixed(6)})`);
+            buildingPolys[key] = null;
+        }
     }
 
     // 2. Szétválogatjuk az összes elemet épületenként
@@ -239,7 +246,7 @@ function classifyFeatures(geoJson) {
         // A) Megvizsgáljuk, melyik épület külső poligonján belül van
         for (const [key, bFeature] of Object.entries(buildingPolys)) {
             if (!bFeature) continue;
-            const outerRing = bFeature.geometry.coordinates[0];
+            const outerRing = bFeature.geometry.type === "MultiPolygon" ? bFeature.geometry.coordinates[0][0] : bFeature.geometry.coordinates[0];
             if (pointInPoly(center, outerRing)) {
                 matchedKeys.add(key);
             } else {
@@ -259,7 +266,7 @@ function classifyFeatures(geoJson) {
             let minD = Infinity;
             for (const [key, bFeature] of Object.entries(buildingPolys)) {
                 if (!bFeature) continue;
-                const outerRing = bFeature.geometry.coordinates[0];
+                const outerRing = bFeature.geometry.type === "MultiPolygon" ? bFeature.geometry.coordinates[0][0] : bFeature.geometry.coordinates[0];
                 const d = minDistToPoly(center, [outerRing]);
                 if (d < minD) {
                     minD = d;
@@ -566,7 +573,7 @@ function syncLocalLibraryExtension(dataDir = './data') {
  * @returns {Object[]} A generált keresési index tömbje.
  */
 function generateSearchIndex(dataDir = './data') {
-    const indoorBuildings = ['k', 'i', 'q', 'e', 'r', 'kt', 'a', 'j'];
+    const indoorBuildings = ['k', 'i', 'q', 'e', 'r', 'kt', 'ch', 'f', 'a', 'j'];
     const searchIndex = [];
     const seenIndexKeys = new Set();
 

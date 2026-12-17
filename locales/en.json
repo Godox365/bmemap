@@ -83,6 +83,7 @@
     "wheelchair": "Wheelchair accessible route."
   },
   "sheet": {
+    "wip_notice": "Indoor mapping for this building is still in an early stage — walls, room numbers, or other details may be inaccurate or incomplete.",
     "default_title": "Room",
     "favorite_aria": "Add to favorites",
     "favorite_title": "Save as favorite",

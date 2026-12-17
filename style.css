@@ -5032,6 +5032,31 @@ body.light-mode .route-card-time.speed-slow   { color: #c2410c; }
 /* ==========================================================================
    IN-APP REPORT / CROWDSOURCING (#5)
    ========================================================================== */
+.sheet-wip-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 12px 0 4px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: var(--text-sub);
+    font-size: 0.82rem;
+    line-height: 1.4;
+}
+
+.sheet-wip-icon {
+    font-size: 18px;
+    line-height: 1.2;
+    color: #fbbf24;
+    flex-shrink: 0;
+}
+
+body.light-mode .sheet-wip-icon {
+    color: #d97706;
+}
+
 .sheet-report-container {
     display: flex;
     justify-content: center;
@@ -5040,7 +5065,9 @@ body.light-mode .route-card-time.speed-slow   { color: #c2410c; }
 }
 
 body.nav-active #bottom-sheet:not(.nav-peek) #sheet-report-container,
-#bottom-sheet:has(.sheet-header.nav-mode) #sheet-report-container {
+#bottom-sheet:has(.sheet-header.nav-mode) #sheet-report-container,
+body.nav-active #bottom-sheet:not(.nav-peek) #sheet-wip-notice,
+#bottom-sheet:has(.sheet-header.nav-mode) #sheet-wip-notice {
     display: none !important;
 }
 

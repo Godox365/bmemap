@@ -83,6 +83,7 @@
     "wheelchair": "Kerekeszékkel járható útvonal."
   },
   "sheet": {
+    "wip_notice": "Ennek az épületnek a beltéri térképezése még korai fázisban jár — előfordulhatnak pontatlan falak, teremszámok vagy hiányzó részek.",
     "default_title": "Szoba",
     "favorite_aria": "Hozzáadás a kedvencekhez",
     "favorite_title": "Mentés kedvencként",

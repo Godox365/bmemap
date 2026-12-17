@@ -152,7 +152,10 @@ function updateCampusLayersFilter() {
             : ['!', ['in', ['get', 'key'], ['literal', hiddenKeys]]];
     }
 
-    if (map.getLayer('campus-building-stroke')) map.setFilter('campus-building-stroke', filter);
+    const strokeFilter = filter ? ['all', ['!=', ['get', 'wip'], true], filter] : ['!=', ['get', 'wip'], true];
+    const wipStrokeFilter = filter ? ['all', ['==', ['get', 'wip'], true], filter] : ['==', ['get', 'wip'], true];
+    if (map.getLayer('campus-building-stroke')) map.setFilter('campus-building-stroke', strokeFilter);
+    if (map.getLayer('campus-building-stroke-wip')) map.setFilter('campus-building-stroke-wip', wipStrokeFilter);
     if (map.getLayer('campus-building-fill')) map.setFilter('campus-building-fill', filter);
     if (map.getLayer('campus-building-labels')) map.setFilter('campus-building-labels', filter);
 
@@ -1429,8 +1432,20 @@ const BUILDINGS = {
     "Q": { name: "Q Épület", center: [47.473410, 19.059555], zoom: 20, regex: /^Q/i },
     "E": { name: "E Épület", center: [47.477857, 19.057739], zoom: 20, regex: /^E/i },
     "R": { name: "R Épület", center: [47.4789527, 19.0591848], zoom: 19, regex: /^R/i },
-    "KT": { name: "Könyvtár", center: [47.480874, 19.054276], zoom: 20, regex: /^KT/i }
+    "KT": { name: "Könyvtár", center: [47.480874, 19.054276], zoom: 20, regex: /^KT/i },
+    "CH": { name: "CH Épület", center: [47.4827606, 19.0543311], zoom: 19, regex: /^CH/i, wip: true },
+    "F": { name: "F Épület", center: [47.4798936, 19.0543474], zoom: 19, regex: /^F/i, wip: true }
 };
+
+/**
+ * Visszaadja, hogy az adott épület korai (WIP) térképezési fázisban van-e.
+ * @param {string} buildingKey - Az épület azonosítója (pl. "CH", "F").
+ * @returns {boolean}
+ */
+function isBuildingWip(buildingKey) {
+    const k = (buildingKey || '').toUpperCase();
+    return Boolean(k && BUILDINGS[k] && BUILDINGS[k].wip === true);
+}
 
 /**
  * Visszaadja az adott épülethez tartozó alapértelmezett kezdő szintet.
@@ -3110,9 +3125,26 @@ function _initMapLayers() {
 
     map.addLayer({
         id: 'campus-building-stroke', type: 'line', source: 'campus-geojson',
+        filter: ['!=', ['get', 'wip'], true],
         paint: {
             'line-color': ['case', ['==', ['get', 'hasIndoor'], true], '#8A2432', get('--color-outline', '#555555')],
             'line-width': ['case', ['==', ['get', 'hasIndoor'], true], 2.0, 1.2],
+            'line-opacity': [
+                'interpolate', ['linear'], ['zoom'],
+                16.0, 0.95,
+                18.0, 0.95,
+                18.5, 0.25
+            ]
+        }
+    });
+
+    map.addLayer({
+        id: 'campus-building-stroke-wip', type: 'line', source: 'campus-geojson',
+        filter: ['==', ['get', 'wip'], true],
+        paint: {
+            'line-color': '#8A2432',
+            'line-width': 2.0,
+            'line-dasharray': [3, 2],
             'line-opacity': [
                 'interpolate', ['linear'], ['zoom'],
                 16.0, 0.95,
@@ -7777,6 +7809,25 @@ function openSheet(feature, skipFly = false, options = {}) {
     const p = feature.properties || {};
     const isBuildingFeat = p._isBuilding || p._isCampusOverview || p.room === 'building' || p.building || feature._isBuilding;
     const isCustomPin = Boolean(feature._isCustomPin || p._isCustomPin);
+
+    const isCampusPoi = Boolean(p.isCampusPoi || feature.isCampusPoi);
+
+    const wipNoticeEl = document.getElementById('sheet-wip-notice');
+    if (wipNoticeEl) {
+        const wipBKey = (isCustomPin || isCampusPoi)
+            ? ''
+            : (isBuildingFeat
+                ? (p.code || p.ref || p.key || p._buildingKey || '')
+                : (p._buildingKey || currentBuildingKey || ''));
+        const showWip = isBuildingWip(wipBKey);
+        wipNoticeEl.style.display = showWip ? 'flex' : 'none';
+        if (showWip) {
+            const wipTextEl = document.getElementById('sheet-wip-notice-text');
+            if (wipTextEl && typeof t === 'function') {
+                wipTextEl.textContent = t('sheet.wip_notice');
+            }
+        }
+    }
 
     const reportContainer = document.getElementById('sheet-report-container');
     if (reportContainer) {
@@ -15286,10 +15337,15 @@ function getScrollContentHeight({ includeReport = false } = {}) {
 
     let reportH = 0;
     if (includeReport) {
+        const wipEl = document.getElementById('sheet-wip-notice');
+        if (wipEl && wipEl.style.display !== 'none' && wipEl.offsetHeight > 0) {
+            const wipMt = parseFloat(window.getComputedStyle(wipEl).marginTop) || 0;
+            reportH += wipEl.offsetHeight + wipMt;
+        }
         const reportEl = document.getElementById('sheet-report-container');
         if (reportEl && reportEl.style.display !== 'none' && reportEl.offsetHeight > 0) {
             const mt = parseFloat(window.getComputedStyle(reportEl).marginTop) || 0;
-            reportH = reportEl.offsetHeight + mt;
+            reportH += reportEl.offsetHeight + mt;
         }
     }
 
@@ -15299,7 +15355,7 @@ function getScrollContentHeight({ includeReport = false } = {}) {
     }
     let sum = 0;
     for (const child of content.children) {
-        if (child.id === 'sheet-report-container' || child.classList.contains('sheet-bottom-spacer')) {
+        if (child.id === 'sheet-report-container' || child.id === 'sheet-wip-notice' || child.classList.contains('sheet-bottom-spacer')) {
             continue;
         }
         if (child.style.display !== 'none') {
